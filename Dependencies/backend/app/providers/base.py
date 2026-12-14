@@ -30,6 +30,10 @@ class RerankResult:
 
 
 class LLMProvider(ABC):
+    # False for fakes whose "translations" are not real text in the target language;
+    # the retriever then skips its translation-language validation.
+    produces_real_translations: bool = True
+
     @abstractmethod
     async def generate(self, messages: list[ChatMessage], temperature: float = 0.2) -> str:
         """Plain text completion."""

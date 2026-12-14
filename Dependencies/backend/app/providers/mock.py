@@ -26,6 +26,8 @@ def _bucket(token: str, size: int) -> int:
 
 
 class MockLLMProvider(LLMProvider):
+    produces_real_translations = False
+
     async def generate(self, messages: list[ChatMessage], temperature: float = 0.2) -> str:
         last = messages[-1].content if messages else ""
         return f"[mock answer] {last}"

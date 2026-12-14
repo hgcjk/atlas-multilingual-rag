@@ -13,7 +13,7 @@ from sqlalchemy.orm import sessionmaker
 from tokenizers import Tokenizer
 
 from app.core.config import Settings
-from app.ingestion.language import detect_language_with_confidence
+from app.ingestion.language import detect_language_among, detect_language_with_confidence
 from app.ingestion.lexical import lexical_query_vector
 from app.models.tables import Chunk, Document
 from app.providers.base import EmbeddingProvider, EmbeddingResult, LLMProvider, RerankerProvider
@@ -74,11 +74,13 @@ class Retriever:
         )
 
     @staticmethod
-    def _detect_query_language(query: str) -> str:
+    def _detect_query_language(query: str, target_languages: list[str] | None = None) -> str:
         language, confidence = detect_language_with_confidence(query)
-        if language == "und" or confidence < 0.5:
-            return "und"
-        return language
+        if language != "und" and confidence >= 0.5:
+            return language
+        candidates = set(target_languages or []) | {"en", "fr", "zh"}
+        detected, _ = detect_language_among(query, candidates)
+        return detected if detected != "und" else "und"
 
     def _target_languages(self, workspace_id: UUID, options: SearchOptions) -> list[str]:
         with self._session_factory() as session:
@@ -160,17 +162,39 @@ class Retriever:
         self._embedding_cache.set(query, result)
         return result
 
+    def _translation_looks_valid(
+        self,
+        query: str,
+        query_language: str,
+        target_language: str,
+        translation: str | None,
+    ) -> bool:
+        if translation is None or not translation.strip():
+            return False
+        if translation.strip() == query.strip():
+            return False
+        # Fake providers (mock mode) cannot translate, so language checks would always fail.
+        if not getattr(self._llm, "produces_real_translations", True):
+            return True
+        detected, confidence = detect_language_among(
+            translation, {target_language, query_language}
+        )
+        if detected != "und" and detected != target_language and confidence >= 0.5:
+            return False
+        return True
+
     async def _translations_for_query(
         self,
         query: str,
         needed_languages: list[str],
+        query_language: str,
         timings: dict[str, float],
         warnings: list[str],
     ) -> tuple[dict[str, str], bool]:
         cache_key = (query, tuple(sorted(needed_languages)))
         started = time.perf_counter()
         cached = self._translation_cache.get(cache_key)
-        if cached is not None:
+        if cached is not None and all(language in cached for language in needed_languages):
             timings["translate"] = (time.perf_counter() - started) * 1000
             return dict(cached), False
         try:
@@ -179,13 +203,43 @@ class Retriever:
             timings["translate"] = (time.perf_counter() - started) * 1000
             warnings.append(f"translation failed: {exc}")
             return {}, True
+
+        translations: dict[str, str] = {}
+        failed_languages: list[str] = []
+        for language in needed_languages:
+            candidate = raw_translations.get(language)
+            text = None if candidate is None else str(candidate)
+            if text is not None and self._translation_looks_valid(
+                query, query_language, language, text
+            ):
+                translations[language] = text
+            else:
+                failed_languages.append(language)
+
+        if failed_languages:
+            try:
+                retry_translations = await self._llm.translate_query(
+                    query, list(failed_languages)
+                )
+            except Exception as exc:
+                warnings.append(f"translation failed: {exc}")
+                retry_translations = {}
+            for language in failed_languages:
+                candidate = retry_translations.get(language)
+                text = None if candidate is None else str(candidate)
+                if text is not None and self._translation_looks_valid(
+                    query, query_language, language, text
+                ):
+                    translations[language] = text
+                else:
+                    warnings.append(
+                        f"translation to {language} looks wrong; "
+                        f"lexical channel skipped for {language}"
+                    )
+
         timings["translate"] = (time.perf_counter() - started) * 1000
-        translations = {
-            language: str(raw_translations[language])
-            for language in needed_languages
-            if language in raw_translations
-        }
-        self._translation_cache.set(cache_key, dict(translations))
+        if translations:
+            self._translation_cache.set(cache_key, dict(translations))
         return translations, False
 
     def _dense_ids_from_embedding(
@@ -302,8 +356,8 @@ class Retriever:
         timings: dict[str, float] = {}
         warnings: list[str] = []
 
-        query_language = self._detect_query_language(query)
         target_languages = self._target_languages(workspace_id, options)
+        query_language = self._detect_query_language(query, target_languages)
         needed_languages = self._needed_translation_languages(
             query_language, target_languages, options
         )
@@ -319,7 +373,9 @@ class Retriever:
             lexical_started = time.perf_counter()
             embed_result, translate_result = await asyncio.gather(
                 self._embedding_for_query(query, timings),
-                self._translations_for_query(query, needed_languages, timings, warnings),
+                self._translations_for_query(
+                    query, needed_languages, query_language, timings, warnings
+                ),
                 return_exceptions=True,
             )
             if isinstance(embed_result, BaseException):
@@ -353,7 +409,7 @@ class Retriever:
                 lexical_started = time.perf_counter()
                 if translate_requested:
                     translations, translation_failed = await self._translations_for_query(
-                        query, needed_languages, timings, warnings
+                        query, needed_languages, query_language, timings, warnings
                     )
                 language_queries = self._build_language_queries(
                     query,
