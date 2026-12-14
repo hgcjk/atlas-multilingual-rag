@@ -1,0 +1,155 @@
+"""Retrieval and answer-refusal metrics for offline evaluation."""
+
+from __future__ import annotations
+
+import math
+import random
+from collections.abc import Sequence
+
+from app.evaluation.dataset import Evidence
+from app.evaluation.matching import chunk_matches_evidence
+
+
+def recall_at_k(labels: Sequence[bool], n_relevant: int, k: int) -> float:
+    """Compute hit rate / success@k (kept under the recall_at_k name).
+
+    This is 1.0 when at least one of the top ``k`` ranked results is relevant
+    and 0.0 otherwise. Because a single chunk can match multiple evidence
+    items, per-evidence recall is provided by :func:`evidence_recall_at_k`.
+    """
+    if k <= 0 or n_relevant <= 0:
+        return 0.0
+    return 1.0 if any(labels[:k]) else 0.0
+
+
+def evidence_recall_at_k(
+    hits: list[tuple[str, str]],
+    evidence: list[Evidence],
+    k: int,
+) -> float:
+    """Return the fraction of evidence items covered by the top ``k`` hits."""
+    if not evidence or k <= 0:
+        return 0.0
+    top_hits = hits[:k]
+    covered = sum(
+        1
+        for item in evidence
+        if any(chunk_matches_evidence(filename, content, item) for filename, content in top_hits)
+    )
+    return covered / len(evidence)
+
+
+def mrr_at_k(labels: Sequence[bool], k: int = 10) -> float:
+    """Return the reciprocal rank of the first relevant result within top ``k``."""
+    if k <= 0:
+        return 0.0
+    for rank, relevant in enumerate(labels[:k], start=1):
+        if relevant:
+            return 1.0 / rank
+    return 0.0
+
+
+def ndcg_at_k(
+    labels: Sequence[bool],
+    k: int = 10,
+    n_relevant: int | None = None,
+) -> float:
+    """Compute binary nDCG@k with ideal DCG built from up to ``k`` ones."""
+    if k <= 0:
+        return 0.0
+    dcg = 0.0
+    for rank, relevant in enumerate(labels[:k], start=1):
+        if relevant:
+            dcg += 1.0 / math.log2(rank + 1)
+
+    if n_relevant is None:
+        relevant_count = sum(1 for relevant in labels if relevant)
+    else:
+        relevant_count = n_relevant
+    ideal_count = min(max(relevant_count, 0), k)
+    if ideal_count <= 0:
+        return 0.0
+    idcg = sum(1.0 / math.log2(rank + 1) for rank in range(1, ideal_count + 1))
+    if idcg == 0.0:
+        return 0.0
+    return dcg / idcg
+
+
+def mean(values: Sequence[float]) -> float:
+    """Return the arithmetic mean, or 0.0 for an empty sequence."""
+    if not values:
+        return 0.0
+    return float(sum(values) / len(values))
+
+
+def bootstrap_ci(
+    values: Sequence[float],
+    n: int = 1000,
+    alpha: float = 0.05,
+    seed: int = 0,
+) -> tuple[float, float]:
+    """Return a percentile bootstrap confidence interval for the mean."""
+    if not values:
+        return (0.0, 0.0)
+    if n <= 0:
+        center = mean(values)
+        return (center, center)
+
+    rng = random.Random(seed)
+    sample_size = len(values)
+    replicates: list[float] = []
+    for _ in range(n):
+        sample = [values[rng.randrange(sample_size)] for _ in range(sample_size)]
+        replicates.append(sum(sample) / sample_size)
+    replicates.sort()
+
+    def _percentile(probability: float) -> float:
+        if len(replicates) == 1:
+            return replicates[0]
+        position = probability * (len(replicates) - 1)
+        lower = math.floor(position)
+        upper = math.ceil(position)
+        if lower == upper:
+            return replicates[lower]
+        fraction = position - lower
+        return replicates[lower] * (1.0 - fraction) + replicates[upper] * fraction
+
+    return (_percentile(alpha / 2.0), _percentile(1.0 - alpha / 2.0))
+
+
+def refusal_confusion(
+    cases_answered: Sequence[tuple[bool, bool]],
+) -> dict[str, int | float | None]:
+    """Summarize refusal behavior from ``(answerable, answered)`` pairs."""
+    correct_answer = 0
+    correct_refusal = 0
+    false_refusal = 0
+    false_answer = 0
+
+    for answerable, answered in cases_answered:
+        if answerable and answered:
+            correct_answer += 1
+        elif answerable and not answered:
+            false_refusal += 1
+        elif not answerable and answered:
+            false_answer += 1
+        else:
+            correct_refusal += 1
+
+    total = len(cases_answered)
+    answerable_total = correct_answer + false_refusal
+    unanswerable_total = correct_refusal + false_answer
+
+    refusal_accuracy = (correct_answer + correct_refusal) / total if total else None
+    false_refusal_rate = false_refusal / answerable_total if answerable_total else None
+    false_answer_rate = false_answer / unanswerable_total if unanswerable_total else None
+
+    return {
+        "correct_answer": correct_answer,
+        "correct_refusal": correct_refusal,
+        "false_refusal": false_refusal,
+        "false_answer": false_answer,
+        "refusal_accuracy": refusal_accuracy,
+        "false_refusal_rate": false_refusal_rate,
+        "false_answer_rate": false_answer_rate,
+    }
