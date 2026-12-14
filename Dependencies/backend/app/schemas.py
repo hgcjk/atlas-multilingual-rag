@@ -75,3 +75,28 @@ class SearchRequest(BaseModel):
         if isinstance(value, str):
             return value.strip()
         return value
+
+
+class ChatRequest(BaseModel):
+    """Payload for a chat question against a workspace."""
+
+    question: str = Field(min_length=1, max_length=2000)
+    answer_language: str | None = Field(default=None, pattern=r"^[a-z]{2,8}$")
+    options: SearchOptions = Field(default_factory=SearchOptions)
+
+    @field_validator("question", mode="before")
+    @classmethod
+    def _strip_question(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+
+class ChunkTranslationOut(BaseModel):
+    """Translation of a cited chunk in the requested target language."""
+
+    chunk_id: UUID
+    target_language: str
+    source_language: str
+    content: str
+    cached: bool

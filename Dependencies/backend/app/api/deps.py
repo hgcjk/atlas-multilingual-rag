@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.db.session import get_sessionmaker
+from app.generation.service import AnswerService
 from app.ingestion.pipeline import IngestionService
 from app.ingestion.tokenizer import load_tokenizer
 from app.models.tables import User
@@ -77,7 +78,18 @@ def get_retriever() -> Retriever:
     )
 
 
+@lru_cache
+def get_answer_service() -> AnswerService:
+    """Return the process-wide answer generation service."""
+    return AnswerService(
+        retriever=get_retriever(),
+        llm=get_llm(),
+        settings=get_settings(),
+    )
+
+
 SessionDep = Annotated[Session, Depends(get_session)]
 CurrentUserDep = Annotated[User, Depends(get_current_user)]
 IngestionServiceDep = Annotated[IngestionService, Depends(get_ingestion_service)]
 RetrieverDep = Annotated[Retriever, Depends(get_retriever)]
+AnswerServiceDep = Annotated[AnswerService, Depends(get_answer_service)]
