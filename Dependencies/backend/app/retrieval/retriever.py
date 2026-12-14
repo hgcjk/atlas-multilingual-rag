@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from dataclasses import dataclass
 from uuid import UUID
@@ -15,7 +16,8 @@ from app.core.config import Settings
 from app.ingestion.language import detect_language_with_confidence
 from app.ingestion.lexical import lexical_query_vector
 from app.models.tables import Chunk, Document
-from app.providers.base import EmbeddingProvider, LLMProvider, RerankerProvider
+from app.providers.base import EmbeddingProvider, EmbeddingResult, LLMProvider, RerankerProvider
+from app.retrieval.cache import TTLCache
 from app.retrieval.fusion import reciprocal_rank_fusion
 from app.retrieval.models import SearchDebug, SearchHit, SearchOptions, SearchResult
 from app.vectorstore.qdrant_store import DENSE, LEXICAL
@@ -56,6 +58,8 @@ class Retriever:
         reranker: RerankerProvider,
         tokenizer: Tokenizer,
         settings: Settings,
+        embedding_cache: TTLCache[EmbeddingResult] | None = None,
+        translation_cache: TTLCache[dict[str, str]] | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._qdrant = qdrant
@@ -64,6 +68,10 @@ class Retriever:
         self._reranker = reranker
         self._tokenizer = tokenizer
         self._settings = settings
+        self._embedding_cache = embedding_cache if embedding_cache is not None else TTLCache()
+        self._translation_cache = (
+            translation_cache if translation_cache is not None else TTLCache()
+        )
 
     @staticmethod
     def _detect_query_language(query: str) -> str:
@@ -128,18 +136,66 @@ class Retriever:
     def _has_empty_document_filter(options: SearchOptions) -> bool:
         return options.document_ids is not None and not options.document_ids
 
-    async def _dense_ids(
+    @staticmethod
+    def _needed_translation_languages(
+        query_language: str,
+        target_languages: list[str],
+        options: SearchOptions,
+    ) -> list[str]:
+        if not options.use_lexical or not options.translate_query:
+            return []
+        return [language for language in target_languages if language != query_language]
+
+    async def _embedding_for_query(
+        self, query: str, timings: dict[str, float]
+    ) -> EmbeddingResult:
+        started = time.perf_counter()
+        cached = self._embedding_cache.get(query)
+        if cached is not None:
+            timings["embed"] = (time.perf_counter() - started) * 1000
+            return cached
+        embedded = await self._embedder.embed_query([query])
+        timings["embed"] = (time.perf_counter() - started) * 1000
+        result = embedded[0]
+        self._embedding_cache.set(query, result)
+        return result
+
+    async def _translations_for_query(
+        self,
+        query: str,
+        needed_languages: list[str],
+        timings: dict[str, float],
+        warnings: list[str],
+    ) -> tuple[dict[str, str], bool]:
+        cache_key = (query, tuple(sorted(needed_languages)))
+        started = time.perf_counter()
+        cached = self._translation_cache.get(cache_key)
+        if cached is not None:
+            timings["translate"] = (time.perf_counter() - started) * 1000
+            return dict(cached), False
+        try:
+            raw_translations = await self._llm.translate_query(query, needed_languages)
+        except Exception as exc:
+            timings["translate"] = (time.perf_counter() - started) * 1000
+            warnings.append(f"translation failed: {exc}")
+            return {}, True
+        timings["translate"] = (time.perf_counter() - started) * 1000
+        translations = {
+            language: str(raw_translations[language])
+            for language in needed_languages
+            if language in raw_translations
+        }
+        self._translation_cache.set(cache_key, dict(translations))
+        return translations, False
+
+    def _dense_ids_from_embedding(
         self,
         workspace_id: UUID,
-        query: str,
+        embedded: EmbeddingResult,
         target_languages: list[str],
         options: SearchOptions,
         timings: dict[str, float],
     ) -> list[str]:
-        started = time.perf_counter()
-        embedded = await self._embedder.embed_query([query])
-        timings["embed"] = (time.perf_counter() - started) * 1000
-
         query_started = time.perf_counter()
         if self._has_empty_document_filter(options):
             ids: list[str] = []
@@ -152,7 +208,7 @@ class Retriever:
             )
             response = self._qdrant.query_points(
                 collection_name=self._settings.qdrant_collection,
-                query=embedded[0].dense,
+                query=embedded.dense,
                 using=DENSE,
                 limit=options.dense_k,
                 query_filter=query_filter,
@@ -162,72 +218,61 @@ class Retriever:
         timings["dense"] = (time.perf_counter() - query_started) * 1000
         return ids
 
-    async def _lexical_rankings(
-        self,
-        workspace_id: UUID,
+    @staticmethod
+    def _build_language_queries(
         query: str,
         query_language: str,
         target_languages: list[str],
         options: SearchOptions,
-        timings: dict[str, float],
-        warnings: list[str],
-    ) -> tuple[dict[str, list[str]], dict[str, str]]:
-        started = time.perf_counter()
-        translations: dict[str, str] = {}
+        translations: dict[str, str],
+        translation_failed: bool,
+    ) -> dict[str, str]:
         language_queries: dict[str, str] = {}
-
         if not options.translate_query:
             if query_language == "und":
                 for language in target_languages:
                     language_queries[language] = query
             elif query_language in target_languages:
                 language_queries[query_language] = query
-        else:
-            if query_language in target_languages:
+            return language_queries
+        if query_language in target_languages:
+            language_queries[query_language] = query
+        if translation_failed:
+            language_queries = {}
+            if query_language != "und" and query_language in target_languages:
                 language_queries[query_language] = query
-            needed = [language for language in target_languages if language != query_language]
-            if needed:
-                translate_started = time.perf_counter()
-                try:
-                    raw_translations = await self._llm.translate_query(query, needed)
-                except Exception as exc:
-                    timings["translate"] = (time.perf_counter() - translate_started) * 1000
-                    warnings.append(f"translation failed: {exc}")
-                    language_queries = {}
-                    if query_language != "und" and query_language in target_languages:
-                        language_queries[query_language] = query
-                else:
-                    timings["translate"] = (time.perf_counter() - translate_started) * 1000
-                    translations = {
-                        language: str(raw_translations[language])
-                        for language in needed
-                        if language in raw_translations
-                    }
-                    for language, translated in translations.items():
-                        language_queries[language] = translated
+            return language_queries
+        for language, translated in translations.items():
+            language_queries[language] = translated
+        return language_queries
 
+    def _lexical_rankings_for_queries(
+        self,
+        workspace_id: UUID,
+        target_languages: list[str],
+        options: SearchOptions,
+        language_queries: dict[str, str],
+    ) -> dict[str, list[str]]:
         rankings: dict[str, list[str]] = {}
-        if not self._has_empty_document_filter(options):
-            for language in target_languages:
-                text = language_queries.get(language)
-                if text is None:
-                    continue
-                indices, values = lexical_query_vector(self._tokenizer, text)
-                if not indices:
-                    continue
-                response = self._qdrant.query_points(
-                    collection_name=self._settings.qdrant_collection,
-                    query=models.SparseVector(indices=indices, values=values),
-                    using=LEXICAL,
-                    limit=options.lexical_k,
-                    query_filter=self._build_filter(
-                        workspace_id, options, language=language
-                    ),
-                    with_payload=False,
-                )
-                rankings[f"lexical:{language}"] = [str(point.id) for point in response.points]
-        timings["lexical"] = (time.perf_counter() - started) * 1000
-        return rankings, translations
+        if self._has_empty_document_filter(options):
+            return rankings
+        for language in target_languages:
+            text = language_queries.get(language)
+            if text is None:
+                continue
+            indices, values = lexical_query_vector(self._tokenizer, text)
+            if not indices:
+                continue
+            response = self._qdrant.query_points(
+                collection_name=self._settings.qdrant_collection,
+                query=models.SparseVector(indices=indices, values=values),
+                using=LEXICAL,
+                limit=options.lexical_k,
+                query_filter=self._build_filter(workspace_id, options, language=language),
+                with_payload=False,
+            )
+            rankings[f"lexical:{language}"] = [str(point.id) for point in response.points]
+        return rankings
 
     def _fetch_chunks(
         self, chunk_ids: list[UUID]
@@ -259,25 +304,70 @@ class Retriever:
 
         query_language = self._detect_query_language(query)
         target_languages = self._target_languages(workspace_id, options)
+        needed_languages = self._needed_translation_languages(
+            query_language, target_languages, options
+        )
+        translate_requested = (
+            options.use_lexical and options.translate_query and bool(needed_languages)
+        )
 
         channel_rankings: dict[str, list[str]] = {}
-        if options.use_dense:
-            channel_rankings["dense"] = await self._dense_ids(
-                workspace_id, query, target_languages, options, timings
-            )
-
         translations: dict[str, str] = {}
-        if options.use_lexical:
-            lexical_rankings, translations = await self._lexical_rankings(
-                workspace_id,
+        translation_failed = False
+
+        if options.use_dense and translate_requested:
+            lexical_started = time.perf_counter()
+            embed_result, translate_result = await asyncio.gather(
+                self._embedding_for_query(query, timings),
+                self._translations_for_query(query, needed_languages, timings, warnings),
+                return_exceptions=True,
+            )
+            if isinstance(embed_result, BaseException):
+                raise embed_result
+            if isinstance(translate_result, BaseException):
+                raise translate_result
+            translations, translation_failed = translate_result
+            language_queries = self._build_language_queries(
                 query,
                 query_language,
                 target_languages,
                 options,
-                timings,
-                warnings,
+                translations,
+                translation_failed,
+            )
+            lexical_rankings = self._lexical_rankings_for_queries(
+                workspace_id, target_languages, options, language_queries
+            )
+            timings["lexical"] = (time.perf_counter() - lexical_started) * 1000
+            channel_rankings["dense"] = self._dense_ids_from_embedding(
+                workspace_id, embed_result, target_languages, options, timings
             )
             channel_rankings.update(lexical_rankings)
+        else:
+            if options.use_dense:
+                embedded = await self._embedding_for_query(query, timings)
+                channel_rankings["dense"] = self._dense_ids_from_embedding(
+                    workspace_id, embedded, target_languages, options, timings
+                )
+            if options.use_lexical:
+                lexical_started = time.perf_counter()
+                if translate_requested:
+                    translations, translation_failed = await self._translations_for_query(
+                        query, needed_languages, timings, warnings
+                    )
+                language_queries = self._build_language_queries(
+                    query,
+                    query_language,
+                    target_languages,
+                    options,
+                    translations,
+                    translation_failed,
+                )
+                lexical_rankings = self._lexical_rankings_for_queries(
+                    workspace_id, target_languages, options, language_queries
+                )
+                timings["lexical"] = (time.perf_counter() - lexical_started) * 1000
+                channel_rankings.update(lexical_rankings)
 
         fused = reciprocal_rank_fusion(channel_rankings, k=options.rrf_k)
         candidates_raw = fused[: options.candidate_k]
