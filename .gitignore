@@ -1,0 +1,27 @@
+# --- secrets (never commit keys) ---
+.env
+!.env.example
+
+# --- python ---
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# --- runtime data / downloaded assets ---
+Dependencies/backend/data/
+Dependencies/backend/assets/
+setup_log.txt
+integration_log.txt
+
+# --- corpus documents (rebuild from corpus/SOURCES.md) ---
+corpus/*/*
+!corpus/*/.gitkeep
+
+# --- OS / editors ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
