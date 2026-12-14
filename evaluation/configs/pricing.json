@@ -1,0 +1,8 @@
+{
+  "_comment": "Prices per 1M input tokens in CNY, used only for cost estimates. null = unknown (report token counts only). Check the provider consoles and fill in.",
+  "currency": "CNY",
+  "embedding": 0.125,
+  "rerank": null,
+  "llm_input": null,
+  "llm_output": null
+}

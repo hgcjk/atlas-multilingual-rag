@@ -1,0 +1,14 @@
+{
+  "_comment": "Retrieval experiment variants. Each entry overrides fields of SearchOptions on top of 'base'.",
+  "base": {"top_k": 10, "candidate_k": 30, "dense_k": 30, "lexical_k": 20},
+  "experiments": {
+    "A_dense_only":          {"use_lexical": false, "rerank": false},
+    "B_lexical_only":        {"use_dense": false, "rerank": false},
+    "C_hybrid_no_translate": {"translate_query": false, "rerank": false},
+    "D_hybrid_translate":    {"rerank": false},
+    "E_full":                {},
+    "F_full_candidates_15":  {"candidate_k": 15}
+  },
+  "matrix_experiments": ["A_dense_only", "D_hybrid_translate", "E_full"],
+  "answer_experiment": "E_full"
+}
