@@ -29,6 +29,7 @@ eval = [
     "bm25s>=0.2",
     "jieba>=0.42",
     "snowballstemmer>=2.2",
+    "matplotlib>=3.8",
 ]
 dev = [
     "pytest>=8.0",
