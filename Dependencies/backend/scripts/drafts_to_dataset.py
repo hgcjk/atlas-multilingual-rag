@@ -23,6 +23,7 @@ from app.evaluation.dataset import (
     Evidence,
     evidence_languages,
     load_dataset,
+    locate_quote_pages,
     validate_against_corpus,
 )
 from app.ingestion.parsing import parse_document
@@ -250,6 +251,34 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return build_parser().parse_args(argv)
 
 
+def correct_evidence_pages(
+    cases: Sequence[EvalCase], page_texts: Callable[[str], dict[int, str]]
+) -> tuple[list[EvalCase], int]:
+    """Set each evidence page to the page where its quote really is.
+
+    Drafted pages are the page a chunk *starts* on, so a quote in the second half of a
+    chunk is often annotated one page too early. Unreadable files are left unchanged.
+    """
+    cache: dict[str, dict[int, str]] = {}
+    corrected = 0
+    out: list[EvalCase] = []
+    for case in cases:
+        evidence = []
+        for item in case.evidence:
+            try:
+                pages = cache.setdefault(item.file, page_texts(item.file))
+            except Exception:
+                evidence.append(item)
+                continue
+            found = locate_quote_pages(item.quote, pages)
+            if found and item.page not in found:
+                item = item.model_copy(update={"page": found[0]})
+                corrected += 1
+            evidence.append(item)
+        out.append(case.model_copy(update={"evidence": evidence}))
+    return out, corrected
+
+
 def run(args: argparse.Namespace) -> int:
     """Convert the reviewed CSV, validate against the corpus and return exit code."""
     csv_path = Path(args.csv_path)
@@ -259,6 +288,10 @@ def run(args: argparse.Namespace) -> int:
     text = csv_path.read_text(encoding="utf-8-sig")
     rows = parse_draft_rows(io.StringIO(text))
     cases, problems = build_cases(rows)
+    corpus_dir = Path(args.corpus).resolve()
+    cases, corrected = correct_evidence_pages(cases, build_page_texts(corpus_dir))
+    if corrected:
+        print(f"Corrected {corrected} evidence page number(s) to where the quote actually is")
 
     out_path = Path(args.out).resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -271,7 +304,6 @@ def run(args: argparse.Namespace) -> int:
     except ValueError as exc:
         problems.append(str(exc))
 
-    corpus_dir = Path(args.corpus).resolve()
     problems.extend(
         validate_against_corpus(loaded, corpus_dir, build_page_texts(corpus_dir))
     )

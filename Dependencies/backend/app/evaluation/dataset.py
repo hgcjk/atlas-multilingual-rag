@@ -108,6 +108,26 @@ def evidence_languages(case: EvalCase) -> set[str]:
     return languages
 
 
+def locate_quote_pages(quote: str, pages: dict[int, str]) -> list[int]:
+    """Pages containing the quote. Quotes that straddle a page break (a chunk can span
+    pages) are located on the first of the two consecutive pages."""
+    from app.evaluation.matching import normalize_text
+
+    target = normalize_text(quote)
+    if not target:
+        return []
+    normalized = {number: normalize_text(text) for number, text in sorted(pages.items())}
+    found = [number for number, text in normalized.items() if target in text]
+    if found:
+        return found
+    numbers = sorted(normalized)
+    return [
+        first
+        for first, second in zip(numbers, numbers[1:], strict=False)
+        if target in normalized[first] + normalized[second]
+    ]
+
+
 def validate_against_corpus(
     cases: list[EvalCase],
     corpus_dir: Path,
@@ -119,9 +139,6 @@ def validate_against_corpus(
     quotes that cannot be found on any page, and quotes found on a different
     page than the annotated one.
     """
-    # Imported lazily to avoid a circular dependency with matching.py.
-    from app.evaluation.matching import normalize_text
-
     problems: list[str] = []
     cached_pages: dict[str, dict[int, str]] = {}
 
@@ -145,12 +162,7 @@ def validate_against_corpus(
                     continue
             pages = cached_pages[relative_file]
 
-            normalized_quote = normalize_text(item.quote)
-            found_pages = sorted(
-                page_number
-                for page_number, page_text in pages.items()
-                if normalized_quote and normalized_quote in normalize_text(page_text)
-            )
+            found_pages = locate_quote_pages(item.quote, pages)
             if not found_pages:
                 problems.append(
                     f"{case.id}: quote not found in any page of {relative_file}: {item.quote!r}"

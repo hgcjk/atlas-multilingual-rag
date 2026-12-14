@@ -388,3 +388,26 @@ def test_refusal_confusion_counts_and_rates() -> None:
     only_unanswerable = refusal_confusion([(False, False)])
     assert only_unanswerable["false_refusal_rate"] is None
     assert only_unanswerable["false_answer_rate"] == 0.0
+
+
+def test_locate_quote_pages_single_and_straddling():
+    from app.evaluation.dataset import locate_quote_pages
+
+    pages = {1: "Intro text.", 2: "The first global stocktake in", 3: "2023 and every five years."}
+    assert locate_quote_pages("Intro text", pages) == [1]
+    # quote split across the page break between pages 2 and 3 -> first page
+    assert locate_quote_pages("global stocktake in 2023 and every", pages) == [2]
+    assert locate_quote_pages("not there", pages) == []
+
+
+def test_correct_evidence_pages_moves_annotation_to_real_page():
+    from app.evaluation.dataset import EvalCase, Evidence
+    from scripts.drafts_to_dataset import correct_evidence_pages
+
+    case = EvalCase(
+        id="c1", question="q?", question_language="en",
+        evidence=[Evidence(file="en/a.pdf", page=1, quote="every five years thereafter")],
+    )
+    pages = {1: "start", 2: "stocktake in 2023 and every five years thereafter."}
+    fixed, n = correct_evidence_pages([case], lambda f: pages)
+    assert n == 1 and fixed[0].evidence[0].page == 2
