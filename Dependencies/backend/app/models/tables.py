@@ -6,6 +6,7 @@ from datetime import datetime
 from sqlalchemy import (
     JSON,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -125,3 +126,22 @@ class Translation(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     chunk: Mapped[Chunk] = relationship(back_populates="translations")
+
+
+class EmbeddingCacheEntry(Base):
+    """Persistent cache of document embeddings: re-indexing never pays for the same text twice.
+
+    Keyed by (model, dimensions, sha256 of the exact input text). Query embeddings are not
+    stored here (they use an instruction prefix and an in-process cache).
+    """
+
+    __tablename__ = "embedding_cache"
+
+    model: Mapped[str] = mapped_column(String(200), primary_key=True)
+    dimensions: Mapped[int] = mapped_column(Integer, primary_key=True)
+    text_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    # Postgres: double precision[] (see migration 0003). JSON elsewhere for SQLite tests.
+    vector: Mapped[list[float]] = mapped_column(
+        JSON().with_variant(ARRAY(Float), "postgresql")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
