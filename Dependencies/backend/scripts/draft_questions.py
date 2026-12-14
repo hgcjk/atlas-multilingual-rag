@@ -883,6 +883,7 @@ async def run(args: argparse.Namespace) -> int:
     for group_name, group_docs in group_documents(documents):
         if group_name is None:
             for document in group_docs:
+                _progress(started, f"drafting {document.filename}")
                 document_rows, next_index = await draft_single_document(
                     llm,
                     document,
@@ -893,6 +894,7 @@ async def run(args: argparse.Namespace) -> int:
                 )
                 rows.extend(document_rows)
         else:
+            _progress(started, f"drafting parallel group {group_name}")
             group_rows, next_index = await draft_parallel_group(
                 llm,
                 group_name,
@@ -906,6 +908,7 @@ async def run(args: argparse.Namespace) -> int:
             rows.extend(group_rows)
 
     if args.unanswerable > 0:
+        _progress(started, "drafting unanswerable questions")
         unanswerable = await generate_unanswerable_items(
             llm, documents, args.unanswerable, stats
         )
@@ -925,6 +928,10 @@ async def run(args: argparse.Namespace) -> int:
         write_draft_rows(rows, handle)
     print_summary(stats, time.perf_counter() - started, out_path)
     return 0
+
+
+def _progress(started: float, message: str) -> None:
+    print(f"[{time.perf_counter() - started:5.0f}s] {message} ...", flush=True)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
