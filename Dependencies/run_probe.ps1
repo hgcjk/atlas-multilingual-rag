@@ -1,5 +1,6 @@
 # Atlas: quick cross-lingual probe on the ingested corpus. Log: probe_log.txt
 $ErrorActionPreference = "Continue"
+$env:PYTHONUNBUFFERED = "1"   # print Python output live instead of at the end
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $root = $PSScriptRoot
 Start-Transcript -Path (Join-Path $root "probe_log.txt") -Force | Out-Null

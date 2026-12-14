@@ -1,6 +1,7 @@
 # Atlas integration run (Windows): tokenizer download, migrations, Qdrant layout, live E2E smoke test.
 # Log: integration_log.txt next to this script.
 $ErrorActionPreference = "Continue"
+$env:PYTHONUNBUFFERED = "1"   # print Python output live instead of at the end
 # Show UTF-8 output from Python (Chinese / accented text) correctly in this console and log
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $root = $PSScriptRoot

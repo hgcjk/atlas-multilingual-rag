@@ -1,6 +1,7 @@
 # Atlas one-click environment setup + verification (Windows PowerShell)
 # Writes everything to setup_log.txt next to this script.
 $ErrorActionPreference = "Continue"
+$env:PYTHONUNBUFFERED = "1"   # print Python output live instead of at the end
 # Show UTF-8 output from Python (Chinese / accented text) correctly in this console and log
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $root = $PSScriptRoot

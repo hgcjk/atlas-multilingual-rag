@@ -2,6 +2,7 @@
 # Log: ingest_log.txt next to this script. Safe to re-run: identical files are skipped, cached
 # embeddings are reused, failed files are retried.
 $ErrorActionPreference = "Continue"
+$env:PYTHONUNBUFFERED = "1"   # print Python output live instead of at the end
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $root = $PSScriptRoot
 Start-Transcript -Path (Join-Path $root "ingest_log.txt") -Force | Out-Null
