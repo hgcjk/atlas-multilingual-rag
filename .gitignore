@@ -25,3 +25,4 @@ corpus/*/*
 Thumbs.db
 .idea/
 .vscode/
+ingest_log.txt
