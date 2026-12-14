@@ -13,6 +13,7 @@ from sqlalchemy.orm import sessionmaker
 from tokenizers import Tokenizer
 
 from app.core.config import Settings
+from app.ingestion.headers import with_header
 from app.ingestion.language import detect_language_among, detect_language_with_confidence
 from app.ingestion.lexical import lexical_query_vector
 from app.models.tables import Chunk, Document
@@ -32,6 +33,7 @@ class _Candidate:
     chunk_index: int
     language: str
     content: str
+    context_header: str | None
     rrf_score: float
     dense_rank: int | None
     lexical_rank: int | None
@@ -475,6 +477,7 @@ class Retriever:
                     chunk_index=chunk.chunk_index,
                     language=chunk.language,
                     content=chunk.content,
+                    context_header=chunk.context_header,
                     rrf_score=rrf_score,
                     dense_rank=dense_ranks.get(id_str),
                     lexical_rank=min(lexical_rank_values) if lexical_rank_values else None,
@@ -491,7 +494,10 @@ class Retriever:
             try:
                 rerank_results = await self._reranker.rerank(
                     query,
-                    [candidate.content for candidate in candidates],
+                    [
+                        with_header(candidate.context_header, candidate.content)
+                        for candidate in candidates
+                    ],
                     top_n=options.top_k,
                 )
                 timings["rerank"] = (time.perf_counter() - rerank_started) * 1000

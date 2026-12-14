@@ -14,6 +14,7 @@ from tokenizers import Tokenizer
 
 from app.core.config import Settings
 from app.ingestion.chunking import ChunkDraft, chunk_pages
+from app.ingestion.headers import build_context_header, with_header
 from app.ingestion.language import detect_document_languages, detect_language
 from app.ingestion.lexical import lexical_vector
 from app.ingestion.parsing import (
@@ -55,6 +56,7 @@ class IngestionService:
         overlap_tokens: int = 60,
         embed_batch_size: int = 32,
         upsert_batch_size: int = 64,
+        contextual_headers: bool = False,
     ) -> None:
         self._session_factory = session_factory
         self._qdrant = qdrant
@@ -66,17 +68,25 @@ class IngestionService:
         self._overlap_tokens = overlap_tokens
         self._embed_batch_size = embed_batch_size
         self._upsert_batch_size = upsert_batch_size
+        self.contextual_headers = contextual_headers
 
     @staticmethod
     def _storage_key(document_id: UUID, filename: str) -> str:
         return f"{document_id}{Path(filename).suffix.lower()}"
 
     def register_upload(
-        self, workspace_id: UUID, owner_id: UUID, filename: str, data: bytes
+        self,
+        workspace_id: UUID,
+        owner_id: UUID,
+        filename: str,
+        data: bytes,
+        title: str | None = None,
     ) -> tuple[Document, bool]:
         """Validate and store a new upload, de-duplicating by file hash per workspace."""
         _validate_upload(filename, data)
         digest = file_sha256(data)
+        normalized_title = title.strip() if title else None
+        normalized_title = normalized_title or None
         with self._session_factory() as session:
             existing = session.scalars(
                 select(Document).where(
@@ -85,6 +95,10 @@ class IngestionService:
                 )
             ).first()
             if existing is not None:
+                if normalized_title and not existing.title:
+                    existing.title = normalized_title
+                    session.commit()
+                    session.refresh(existing)
                 session.expunge(existing)
                 return existing, False
 
@@ -92,6 +106,7 @@ class IngestionService:
                 workspace_id=workspace_id,
                 owner_id=owner_id,
                 filename=filename,
+                title=normalized_title,
                 file_hash=digest,
                 status="pending",
             )
@@ -103,15 +118,17 @@ class IngestionService:
             session.expunge(document)
             return document, True
 
-    def _start_processing(self, document_id: UUID) -> tuple[UUID, UUID, str] | None:
-        """Mark a document as processing and return its workspace, owner and filename."""
+    def _start_processing(
+        self, document_id: UUID
+    ) -> tuple[UUID, UUID, str, str | None] | None:
+        """Mark a document as processing and return workspace, owner, filename and title."""
         with self._session_factory() as session:
             document = session.get(Document, document_id)
             if document is None:
                 return None
             document.status = "processing"
             session.commit()
-            return document.workspace_id, document.owner_id, document.filename
+            return document.workspace_id, document.owner_id, document.filename, document.title
 
     def _delete_chunks(self, document_id: UUID) -> None:
         with self._session_factory() as session:
@@ -162,11 +179,20 @@ class IngestionService:
             logger.exception("Failed to delete Qdrant points for document %s", document_id)
         self._mark_failed(document_id, exc)
 
-    async def _embed_drafts(self, drafts: list[ChunkDraft]) -> list[EmbeddingResult]:
+    async def _embed_drafts(
+        self,
+        drafts: list[ChunkDraft],
+        headers: list[str | None],
+    ) -> list[EmbeddingResult]:
         embeddings: list[EmbeddingResult] = []
         for start in range(0, len(drafts), self._embed_batch_size):
             batch = drafts[start : start + self._embed_batch_size]
-            results = await self._embedder.embed([draft.content for draft in batch])
+            batch_headers = headers[start : start + self._embed_batch_size]
+            texts = [
+                with_header(header, draft.content)
+                for draft, header in zip(batch, batch_headers, strict=True)
+            ]
+            results = await self._embedder.embed(texts)
             if len(results) != len(batch):
                 raise RuntimeError(
                     f"Embedding provider returned {len(results)} results for {len(batch)} texts"
@@ -179,6 +205,7 @@ class IngestionService:
         *,
         chunk_id: UUID,
         draft: ChunkDraft,
+        context_header: str | None,
         language: str,
         embedding: EmbeddingResult,
         workspace_id: UUID,
@@ -186,7 +213,8 @@ class IngestionService:
         document_id: UUID,
     ) -> models.PointStruct:
         vector: dict[str, Any] = {DENSE: embedding.dense}
-        lexical_indices, lexical_values = lexical_vector(self._tokenizer, draft.content)
+        lexical_text = with_header(context_header, draft.content)
+        lexical_indices, lexical_values = lexical_vector(self._tokenizer, lexical_text)
         if lexical_indices:
             vector[LEXICAL] = models.SparseVector(indices=lexical_indices, values=lexical_values)
         if embedding.sparse is not None:
@@ -218,7 +246,7 @@ class IngestionService:
             logger.warning("Document %s not found; skipping processing", document_id)
             return
 
-        workspace_id, owner_id, filename = started
+        workspace_id, owner_id, filename, title = started
         try:
             data = self._file_store.load(self._storage_key(document_id, filename))
             parsed = parse_document(data, filename)
@@ -230,22 +258,31 @@ class IngestionService:
             )
             document_languages = detect_document_languages([page.text for page in parsed.pages])
             primary_language = document_languages[0] if document_languages else "und"
+            languages = [
+                draft.language
+                if draft.language is not None
+                else detect_language(draft.content, fallback=primary_language)
+                for draft in drafts
+            ]
+            headers: list[str | None] = [
+                build_context_header(title, filename, language)
+                if self.contextual_headers
+                else None
+                for language in languages
+            ]
 
             # Clear any previous data so re-processing or retrying is idempotent.
             self._delete_chunks(document_id)
             self._delete_qdrant_points(document_id, workspace_id)
 
-            embeddings = await self._embed_drafts(drafts)
+            embeddings = await self._embed_drafts(drafts, headers)
 
             chunk_rows: list[Chunk] = []
             points: list[models.PointStruct] = []
-            for draft, embedding in zip(drafts, embeddings, strict=True):
+            for draft, embedding, language, header in zip(
+                drafts, embeddings, languages, headers, strict=True
+            ):
                 chunk_id = uuid4()
-                language = (
-                    draft.language
-                    if draft.language is not None
-                    else detect_language(draft.content, fallback=primary_language)
-                )
                 chunk_rows.append(
                     Chunk(
                         id=chunk_id,
@@ -255,6 +292,7 @@ class IngestionService:
                         page_number=draft.page_number,
                         language=language,
                         content=draft.content,
+                        context_header=header,
                         token_count=draft.token_count,
                     )
                 )
@@ -262,6 +300,7 @@ class IngestionService:
                     self._build_point(
                         chunk_id=chunk_id,
                         draft=draft,
+                        context_header=header,
                         language=language,
                         embedding=embedding,
                         workspace_id=workspace_id,

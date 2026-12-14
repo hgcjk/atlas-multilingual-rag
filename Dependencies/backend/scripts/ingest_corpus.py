@@ -2,7 +2,7 @@
 
 Usage (from backend/):
     python -m scripts.ingest_corpus [--corpus ../../corpus] [--workspace-name atlas-corpus]
-        [--dry-run] [--only en/381137eng.pdf ...] [--concurrency 2]
+        [--contextual-headers] [--dry-run] [--only en/381137eng.pdf ...] [--concurrency 2]
 """
 
 from __future__ import annotations
@@ -38,6 +38,11 @@ def _is_separator_row(cells: Sequence[str]) -> bool:
     return bool(cells) and all(_SEPARATOR_CELL.match(cell) for cell in cells)
 
 
+def clean_document_title(value: str) -> str:
+    """Strip Markdown italic markers and surrounding whitespace from a Document cell."""
+    return value.replace("*", "").strip()
+
+
 def parse_sources_table(text: str) -> dict[str, dict[str, str]]:
     """Parse the Markdown sources table into rows keyed by the File column."""
     headers: list[str] | None = None
@@ -58,6 +63,8 @@ def parse_sources_table(text: str) -> dict[str, dict[str, str]]:
         row = {header: padded[index] for index, header in enumerate(headers)}
         file_key = row.get("File", "").strip()
         if file_key:
+            if "Document" in row:
+                row["Document"] = clean_document_title(row["Document"])
             rows[file_key] = row
     return rows
 
@@ -226,11 +233,14 @@ async def _ingest_one(
     owner_id: UUID,
     rel_path: str,
     data: bytes,
+    title: str | None = None,
 ) -> FileOutcome:
     """Register and process one file, returning its outcome without raising."""
     started = time.perf_counter()
     try:
-        document, created = service.register_upload(workspace_id, owner_id, rel_path, data)
+        document, created = service.register_upload(
+            workspace_id, owner_id, rel_path, data, title=title
+        )
         if created:
             await service.process(document.id)
         elif document.status == "indexed":
@@ -293,11 +303,14 @@ async def ingest_files(
 ) -> IngestSummary:
     """Ingest (relative path, bytes) items with bounded concurrency and summarise results."""
     semaphore = asyncio.Semaphore(max(1, concurrency))
+    source_map = sources or {}
 
     async def run_one(rel_path: str, data: bytes) -> FileOutcome:
+        info = source_map.get(rel_path, {})
+        title = clean_document_title(str(info.get("Document", ""))) or None
         async with semaphore:
             outcome = await _ingest_one(
-                service, session_factory, workspace_id, owner_id, rel_path, data
+                service, session_factory, workspace_id, owner_id, rel_path, data, title=title
             )
         if on_result is not None:
             on_result(outcome)
@@ -306,7 +319,7 @@ async def ingest_files(
     outcomes = await asyncio.gather(
         *(run_one(rel_path, data) for rel_path, data in files)
     )
-    return summarize_outcomes(list(outcomes), sources or {})
+    return summarize_outcomes(list(outcomes), source_map)
 
 
 def find_existing_status(
@@ -401,6 +414,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=2,
         help="Maximum number of files ingested concurrently",
     )
+    parser.add_argument(
+        "--contextual-headers",
+        action="store_true",
+        help="Prepend document context headers to chunk text for embedding, lexical and rerank",
+    )
     return parser
 
 
@@ -478,6 +496,7 @@ async def run(args: argparse.Namespace) -> int:
 
     items = [(rel_path, (corpus_dir / rel_path).read_bytes()) for rel_path in selected]
     service = get_ingestion_service()
+    service.contextual_headers = args.contextual_headers
     summary = await ingest_files(
         service,
         session_factory,
