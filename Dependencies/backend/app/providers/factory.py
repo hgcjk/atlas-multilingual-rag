@@ -20,12 +20,20 @@ def build_llm(s: Settings) -> LLMProvider:
 def build_embedding(s: Settings) -> EmbeddingProvider:
     if s.provider_mode == "mock":
         return MockEmbeddingProvider(dimension=s.embedding_dim)
-    return OpenAICompatibleEmbedding(
+    inner = OpenAICompatibleEmbedding(
         s.embedding_api_base, s.embedding_api_key, s.embedding_model, s.embedding_dim,
         s.provider_timeout, batch_size=s.embedding_batch_size,
         send_dimensions=s.embedding_send_dimensions,
         query_instruction=s.embedding_query_instruction,
         max_retries=s.provider_max_retries, backoff_base=s.provider_backoff_base,
+    )
+    from app.db.session import get_sessionmaker
+    from app.providers.cached import CachedEmbeddingProvider
+
+    return CachedEmbeddingProvider(
+        inner=inner,
+        session_factory=get_sessionmaker(),
+        model_key=s.embedding_model,
     )
 
 
