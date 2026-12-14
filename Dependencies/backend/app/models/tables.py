@@ -63,6 +63,8 @@ class Document(Base):
         ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
     )
     filename: Mapped[str] = mapped_column(String(512))
+    # Human-readable title (e.g. from corpus/SOURCES.md); used for contextual chunk headers.
+    title: Mapped[str | None] = mapped_column(String(512))
     file_hash: Mapped[str] = mapped_column(String(64))  # sha256 hex, for de-duplication
     # pending | processing | indexed | failed
     status: Mapped[str] = mapped_column(String(32), default="pending", server_default="pending")
@@ -100,6 +102,9 @@ class Chunk(Base):
     page_number: Mapped[int] = mapped_column(Integer)  # 1-based page where the chunk starts
     language: Mapped[str] = mapped_column(String(16), index=True)  # ISO 639-1, e.g. "fr"
     content: Mapped[str] = mapped_column(Text)
+    # Contextual header (e.g. "[Document: Paris Agreement]") prepended to the content for
+    # embedding, lexical vectors and reranking. NULL = indexed without a header.
+    context_header: Mapped[str | None] = mapped_column(Text)
     token_count: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
