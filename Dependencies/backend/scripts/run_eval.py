@@ -152,6 +152,11 @@ def build_parser() -> argparse.ArgumentParser:
         default="../../evaluation/results",
         help="Directory where timestamped result folders are created",
     )
+    parser.add_argument(
+        "--warm-cache",
+        action="store_true",
+        help="Keep retriever caches warm across experiments (disables cold runs)",
+    )
     return parser
 
 
@@ -277,6 +282,7 @@ async def run(args: argparse.Namespace) -> int:
     records_retrieval: list[dict[str, Any]] = []
     records_matrix: list[dict[str, Any]] = []
     records_answers: list[dict[str, Any]] = []
+    cold_cache = not bool(getattr(args, "warm_cache", False))
 
     if "retrieval" in modes:
         retriever = get_retriever()
@@ -287,6 +293,7 @@ async def run(args: argparse.Namespace) -> int:
             selected_experiments,
             tokenizer=tokenizer,
             progress=_progress_printer("retrieval"),
+            cold_cache=cold_cache,
         )
     if "matrix" in modes:
         if not matrix_experiments:
@@ -300,6 +307,7 @@ async def run(args: argparse.Namespace) -> int:
                 matrix_experiments,
                 tokenizer=tokenizer,
                 progress=_progress_printer("matrix"),
+                cold_cache=cold_cache,
             )
     if "answers" in modes:
         answer_service = get_answer_service()
@@ -354,6 +362,7 @@ async def run(args: argparse.Namespace) -> int:
         "experiments": selected_names,
         "matrix_experiments": matrix_names,
         "answer_experiment": selected_answer_experiment,
+        "cold_cache": cold_cache,
         "models": models,
     }
     config_payload = {
@@ -373,6 +382,7 @@ async def run(args: argparse.Namespace) -> int:
         },
         "matrix_experiments": matrix_names,
         "answer_experiment": selected_answer_experiment,
+        "cold_cache": cold_cache,
         "models": models,
         "git_commit": git_commit,
         "pricing": pricing,

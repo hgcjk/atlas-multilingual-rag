@@ -54,7 +54,14 @@ def ndcg_at_k(
     k: int = 10,
     n_relevant: int | None = None,
 ) -> float:
-    """Compute binary nDCG@k with ideal DCG built from up to ``k`` ones."""
+    """Compute binary nDCG@k with an ideal ranking capped at ``k`` items.
+
+    A single evidence item may match several chunks (overlapping chunks,
+    cross-page splits or parallel translations), so the number of relevant
+    hits in the top ``k`` can exceed ``n_relevant``. The ideal ranking
+    therefore uses ``min(k, max(n_relevant or 0, relevant hits in top k))``
+    relevant items and the returned score is always within ``[0, 1]``.
+    """
     if k <= 0:
         return 0.0
     dcg = 0.0
@@ -62,17 +69,18 @@ def ndcg_at_k(
         if relevant:
             dcg += 1.0 / math.log2(rank + 1)
 
+    top_k_relevant = sum(1 for relevant in labels[:k] if relevant)
     if n_relevant is None:
         relevant_count = sum(1 for relevant in labels if relevant)
     else:
         relevant_count = n_relevant
-    ideal_count = min(max(relevant_count, 0), k)
+    ideal_count = min(k, max(relevant_count or 0, top_k_relevant))
     if ideal_count <= 0:
         return 0.0
     idcg = sum(1.0 / math.log2(rank + 1) for rank in range(1, ideal_count + 1))
     if idcg == 0.0:
         return 0.0
-    return dcg / idcg
+    return min(max(dcg / idcg, 0.0), 1.0)
 
 
 def mean(values: Sequence[float]) -> float:

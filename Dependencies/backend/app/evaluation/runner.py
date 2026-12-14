@@ -316,6 +316,13 @@ def _error_metrics() -> dict[str, None]:
     return {key: None for key in _METRIC_KEYS}
 
 
+def _clear_retriever_caches(retriever: RetrieverLike) -> None:
+    """Clear retriever caches when the retriever exposes ``clear_caches``."""
+    clear_caches = getattr(retriever, "clear_caches", None)
+    if callable(clear_caches):
+        clear_caches()
+
+
 async def run_retrieval(
     retriever: RetrieverLike,
     workspace_id: UUID,
@@ -324,24 +331,33 @@ async def run_retrieval(
     *,
     tokenizer: Tokenizer | None = None,
     progress: Callable[[int, int], None] | None = None,
+    cold_cache: bool = True,
 ) -> list[dict[str, Any]]:
-    """Run every experiment on every answerable case and record metrics."""
+    """Run every experiment on every answerable case and record metrics.
+
+    When ``cold_cache`` is true, retriever caches are cleared before each
+    experiment so latency measurements are not shared across experiments.
+    """
     answerable_cases = [case for case in cases if case.answerable]
     records: list[dict[str, Any]] = []
-    for case_index, case in enumerate(answerable_cases, start=1):
-        languages = sorted(evidence_languages(case))
-        evidence_language_set = {language.lower() for language in languages}
-        cross_lingual = case.question_language.lower() not in evidence_language_set
-        base: dict[str, Any] = {
-            "case_id": case.id,
-            "item_id": case.item_id,
-            "question": case.question,
-            "question_language": case.question_language,
-            "evidence_languages": languages,
-            "cross_lingual": cross_lingual,
-            "expected_files": sorted({item.file for item in case.evidence}),
-        }
-        for experiment_name, options in experiments.items():
+    for experiment_name, options in experiments.items():
+        if cold_cache:
+            _clear_retriever_caches(retriever)
+        for case_index, case in enumerate(answerable_cases, start=1):
+            languages = sorted(evidence_languages(case))
+            evidence_language_set = {language.lower() for language in languages}
+            cross_lingual = (
+                case.question_language.lower() not in evidence_language_set
+            )
+            base: dict[str, Any] = {
+                "case_id": case.id,
+                "item_id": case.item_id,
+                "question": case.question,
+                "question_language": case.question_language,
+                "evidence_languages": languages,
+                "cross_lingual": cross_lingual,
+                "expected_files": sorted({item.file for item in case.evidence}),
+            }
             try:
                 result = await retriever.search(workspace_id, case.question, options)
             except Exception as exc:
@@ -358,24 +374,24 @@ async def run_retrieval(
                         "error": f"{type(exc).__name__}: {exc}",
                     }
                 )
-                continue
-            hit_records, metrics = _score_hits(result.hits, case.evidence)
-            records.append(
-                {
-                    **base,
-                    "experiment": experiment_name,
-                    "hits": hit_records,
-                    **metrics,
-                    "timings_ms": dict(result.debug.timings_ms),
-                    "warnings": list(result.debug.warnings),
-                    "translations": dict(result.debug.translations),
-                    "usage": _retrieval_usage(
-                        options, result, case.question, tokenizer
-                    ),
-                }
-            )
-        if progress is not None:
-            progress(case_index, len(answerable_cases))
+            else:
+                hit_records, metrics = _score_hits(result.hits, case.evidence)
+                records.append(
+                    {
+                        **base,
+                        "experiment": experiment_name,
+                        "hits": hit_records,
+                        **metrics,
+                        "timings_ms": dict(result.debug.timings_ms),
+                        "warnings": list(result.debug.warnings),
+                        "translations": dict(result.debug.translations),
+                        "usage": _retrieval_usage(
+                            options, result, case.question, tokenizer
+                        ),
+                    }
+                )
+            if progress is not None:
+                progress(case_index, len(answerable_cases))
     return records
 
 
@@ -387,15 +403,22 @@ async def run_matrix(
     *,
     tokenizer: Tokenizer | None = None,
     progress: Callable[[int, int], None] | None = None,
+    cold_cache: bool = True,
 ) -> list[dict[str, Any]]:
-    """Run per-document-language searches on parallel-group answerable cases."""
+    """Run per-document-language searches on parallel-group answerable cases.
+
+    When ``cold_cache`` is true, retriever caches are cleared before each
+    experiment so latency measurements are not shared across experiments.
+    """
     eligible_cases = [
         case for case in cases if case.answerable and case.parallel_group
     ]
     records: list[dict[str, Any]] = []
-    for case_index, case in enumerate(eligible_cases, start=1):
-        languages = sorted(evidence_languages(case))
-        for experiment_name, base_options in experiments.items():
+    for experiment_name, base_options in experiments.items():
+        if cold_cache:
+            _clear_retriever_caches(retriever)
+        for case_index, case in enumerate(eligible_cases, start=1):
+            languages = sorted(evidence_languages(case))
             for doc_language in languages:
                 language_evidence = [
                     item
@@ -433,25 +456,25 @@ async def run_matrix(
                             "error": f"{type(exc).__name__}: {exc}",
                         }
                     )
-                    continue
-                hit_records, metrics = _score_hits(
-                    result.hits, language_evidence
-                )
-                records.append(
-                    {
-                        **base,
-                        "hits": hit_records,
-                        **metrics,
-                        "timings_ms": dict(result.debug.timings_ms),
-                        "warnings": list(result.debug.warnings),
-                        "translations": dict(result.debug.translations),
-                        "usage": _retrieval_usage(
-                            options, result, case.question, tokenizer
-                        ),
-                    }
-                )
-        if progress is not None:
-            progress(case_index, len(eligible_cases))
+                else:
+                    hit_records, metrics = _score_hits(
+                        result.hits, language_evidence
+                    )
+                    records.append(
+                        {
+                            **base,
+                            "hits": hit_records,
+                            **metrics,
+                            "timings_ms": dict(result.debug.timings_ms),
+                            "warnings": list(result.debug.warnings),
+                            "translations": dict(result.debug.translations),
+                            "usage": _retrieval_usage(
+                                options, result, case.question, tokenizer
+                            ),
+                        }
+                    )
+            if progress is not None:
+                progress(case_index, len(eligible_cases))
     return records
 
 

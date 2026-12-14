@@ -333,8 +333,11 @@ def _append_timing_rows(
         )
 
 
-def _render_latency(summary: Mapping[str, Any]) -> list[str]:
-    """Render the latency p50/p95 table."""
+def _render_latency(
+    summary: Mapping[str, Any],
+    meta: Mapping[str, Any] | None = None,
+) -> list[str]:
+    """Render the latency p50/p95 table and its cache note."""
     latency = summary.get("latency") or {}
     rows: list[list[Any]] = []
     _append_timing_rows(rows, "检索", latency.get("retrieval"))
@@ -353,7 +356,27 @@ def _render_latency(summary: Mapping[str, Any]) -> list[str]:
             )
     if not rows:
         rows.append(["无数据", "—", "—"])
-    return ["## 延迟", "", *_table(["阶段", "p50 (ms)", "p95 (ms)"], rows), ""]
+    cold_cache = True
+    if isinstance(meta, Mapping) and "cold_cache" in meta:
+        cold_cache = bool(meta.get("cold_cache"))
+    if cold_cache:
+        cache_note = (
+            "各实验开始前清空了进程内的查询向量 / 翻译缓存；"
+            "同一实验内重复的问题会命中缓存。"
+        )
+    else:
+        cache_note = (
+            "未在实验开始前清空进程内的查询向量 / 翻译缓存；"
+            "各实验之间会共享缓存，延迟可能被低估。"
+        )
+    return [
+        "## 延迟",
+        "",
+        *_table(["阶段", "p50 (ms)", "p95 (ms)"], rows),
+        "",
+        f"- {cache_note}",
+        "",
+    ]
 
 
 def _render_cost(summary: Mapping[str, Any]) -> list[str]:
@@ -471,7 +494,7 @@ def render_markdown(summary: dict[str, Any], meta: dict[str, Any]) -> str:
     lines.extend(_render_language_groups(summary))
     lines.extend(_render_matrix(summary))
     lines.extend(_render_answers(summary))
-    lines.extend(_render_latency(summary))
+    lines.extend(_render_latency(summary, meta))
     lines.extend(_render_cost(summary))
     lines.extend(_render_worst_cases(summary))
     return "\n".join(lines).rstrip() + "\n"

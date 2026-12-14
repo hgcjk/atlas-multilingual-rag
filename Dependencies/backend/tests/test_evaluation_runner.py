@@ -35,7 +35,7 @@ from app.generation.models import AnswerResult
 from app.generation.service import AnswerService
 from app.ingestion.pipeline import IngestionService
 from app.models import User, Workspace
-from app.providers.base import LLMProvider
+from app.providers.base import EmbeddingResult, LLMProvider
 from app.providers.mock import (
     MockEmbeddingProvider,
     MockLLMProvider,
@@ -300,6 +300,50 @@ class _SpyMatrixRetriever:
         self.options_seen.append(options)
         self.queries_seen.append(query)
         return self._result.model_copy(deep=True)
+
+
+class _CacheSpyRetriever:
+    """Retriever fake counting clear_caches invocations."""
+
+    def __init__(self, result: SearchResult) -> None:
+        self._result = result
+        self.clear_calls: int = 0
+
+    def clear_caches(self) -> None:
+        self.clear_calls += 1
+
+    async def search(
+        self,
+        workspace_id: UUID,
+        query: str,
+        options: SearchOptions | None = None,
+    ) -> SearchResult:
+        return self._result.model_copy(deep=True)
+
+
+class _CountingEmbedder(MockEmbeddingProvider):
+    """Mock embedder counting query embedding calls."""
+
+    def __init__(self, dimension: int = 16) -> None:
+        super().__init__(dimension=dimension)
+        self.query_calls: int = 0
+
+    async def embed_query(self, texts: list[str]) -> list[EmbeddingResult]:
+        self.query_calls += 1
+        return await super().embed_query(texts)
+
+
+class _CountingLLM(MockLLMProvider):
+    """Mock LLM counting translation calls."""
+
+    def __init__(self) -> None:
+        self.translate_calls: int = 0
+
+    async def translate_query(
+        self, query: str, target_languages: list[str]
+    ) -> dict[str, str]:
+        self.translate_calls += 1
+        return await super().translate_query(query, target_languages)
 
 
 class _FailOneRetriever:
@@ -666,6 +710,89 @@ async def test_run_matrix_filters_languages_with_spy_retriever() -> None:
             assert record["hits"][1]["relevant"] is True
             assert record["recall@5"] == 1.0
             assert record["mrr@10"] == pytest.approx(0.5)
+
+
+async def test_run_retrieval_cold_cache_clears_before_each_experiment() -> None:
+    evidence = [Evidence(file="en/a.pdf", page=1, quote=EN_QUOTE)]
+    cases = [
+        _case("c1", "Where is the fox?", evidence=evidence),
+        _case("c2", "Where is the dog?", evidence=evidence),
+    ]
+    result = _search_result([_hit("en/a.pdf", f"{EN_QUOTE} extra")])
+    experiments = {
+        "A_dense_only": SearchOptions(use_lexical=False, rerank=False),
+        "E_full": SearchOptions(),
+    }
+
+    cold = _CacheSpyRetriever(result)
+    cold_records = await run_retrieval(
+        cold, uuid4(), cases, experiments, cold_cache=True
+    )
+    assert cold.clear_calls == len(experiments)
+    assert len(cold_records) == len(cases) * len(experiments)
+
+    warm = _CacheSpyRetriever(result)
+    await run_retrieval(warm, uuid4(), cases, experiments, cold_cache=False)
+    assert warm.clear_calls == 0
+
+
+async def test_run_matrix_cold_cache_clears_before_each_experiment() -> None:
+    parallel_case = _case(
+        "pair-1",
+        "Where is the fox and the platform?",
+        question_language="en",
+        evidence=[
+            Evidence(file="en/alice.pdf", page=1, quote=EN_QUOTE),
+            Evidence(file="zh/notes.txt", page=1, quote=ZH_QUOTE),
+        ],
+        parallel_group="group-1",
+    )
+    result = _search_result([_hit("en/alice.pdf", EN_QUOTE)])
+    experiments = {
+        "E_full": SearchOptions(),
+        "D_hybrid": SearchOptions(rerank=False),
+    }
+
+    cold = _CacheSpyRetriever(result)
+    cold_records = await run_matrix(
+        cold, uuid4(), [parallel_case], experiments, cold_cache=True
+    )
+    assert cold.clear_calls == len(experiments)
+    assert len(cold_records) == 4
+
+    warm = _CacheSpyRetriever(result)
+    await run_matrix(warm, uuid4(), [parallel_case], experiments, cold_cache=False)
+    assert warm.clear_calls == 0
+
+
+async def test_retriever_clear_caches_reembeds_and_retranslates(
+    env: EvalEnv,
+) -> None:
+    embedder = _CountingEmbedder(dimension=16)
+    llm = _CountingLLM()
+    retriever = Retriever(
+        session_factory=env.session_factory,
+        qdrant=env.qdrant,
+        embedder=embedder,
+        llm=llm,
+        reranker=MockRerankerProvider(),
+        tokenizer=env.tokenizer,
+        settings=env.settings,
+    )
+    options = SearchOptions(top_k=5, candidate_k=10, rerank=False)
+
+    await retriever.search(env.workspace_id, EN_QUESTION, options)
+    assert embedder.query_calls == 1
+    assert llm.translate_calls == 1
+
+    await retriever.search(env.workspace_id, EN_QUESTION, options)
+    assert embedder.query_calls == 1
+    assert llm.translate_calls == 1
+
+    retriever.clear_caches()
+    await retriever.search(env.workspace_id, EN_QUESTION, options)
+    assert embedder.query_calls == 2
+    assert llm.translate_calls == 2
 
 
 # Answer runner

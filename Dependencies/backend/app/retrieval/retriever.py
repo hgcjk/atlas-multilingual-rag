@@ -73,6 +73,11 @@ class Retriever:
             translation_cache if translation_cache is not None else TTLCache()
         )
 
+    def clear_caches(self) -> None:
+        """Clear the in-process query embedding and translation caches."""
+        self._embedding_cache.clear()
+        self._translation_cache.clear()
+
     @staticmethod
     def _detect_query_language(query: str, target_languages: list[str] | None = None) -> str:
         language, confidence = detect_language_with_confidence(query)

@@ -345,6 +345,21 @@ def test_ndcg_at_k_hand_and_edge_cases() -> None:
     assert ndcg_at_k([True, False], k=1, n_relevant=2) == pytest.approx(1.0)
 
 
+def test_ndcg_at_k_handles_more_relevant_chunks_than_evidence() -> None:
+    # One evidence item can match several chunks; nDCG must stay within [0, 1].
+    labels = [True, True, False, True]
+    expected = (1.0 + 1.0 / math.log2(3) + 1.0 / math.log2(5)) / (
+        1.0 + 1.0 / math.log2(3) + 1.0 / math.log2(4)
+    )
+    value = ndcg_at_k(labels, k=4, n_relevant=1)
+    assert value == pytest.approx(expected)
+    assert 0.0 <= value <= 1.0
+
+    # All top-k hits relevant saturates at 1.0 regardless of n_relevant.
+    assert ndcg_at_k([True, True, True], k=3, n_relevant=1) == pytest.approx(1.0)
+    assert ndcg_at_k([True] * 5, k=10, n_relevant=1) == pytest.approx(1.0)
+
+
 def test_mean_and_bootstrap_ci_reproducible_and_contains_mean() -> None:
     values = [0.0, 1.0, 1.0, 0.0, 1.0, 1.0]
     assert mean([1.0, 2.0, 3.0, 4.0]) == pytest.approx(2.5)
