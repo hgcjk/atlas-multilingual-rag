@@ -221,10 +221,17 @@ def _retrieval_usage(
     )
     translation_calls = 1 if translate_requested else 0
     rerank_calls = 1 if options.rerank and result.hits else 0
-    rerank_document_tokens = (
+    # The reranker receives every fused candidate (up to candidate_k), not just the top_k hits
+    # we get back, and the API bills query tokens once per document. Candidate texts are not
+    # returned, so scale the average returned-hit length up to candidate_k.
+    returned_tokens = (
         sum(_count_text_tokens(tokenizer, hit.content) for hit in result.hits)
         if rerank_calls
         else 0
+    )
+    n_candidates = max(options.candidate_k, len(result.hits)) if rerank_calls else 0
+    rerank_document_tokens = (
+        round(returned_tokens / len(result.hits) * n_candidates) if rerank_calls else 0
     )
     translation_output_tokens = (
         sum(
@@ -241,9 +248,7 @@ def _retrieval_usage(
         query_tokens=query_tokens,
         document_tokens=rerank_document_tokens,
         embedding_tokens=query_tokens * embedding_calls,
-        rerank_tokens=(
-            (query_tokens + rerank_document_tokens) * rerank_calls
-        ),
+        rerank_tokens=query_tokens * n_candidates + rerank_document_tokens,
         llm_input_tokens=query_tokens * translation_calls,
         llm_output_tokens=translation_output_tokens,
     )
