@@ -1,0 +1,184 @@
+{
+  "counts": {
+    "retrieval_records": 0,
+    "retrieval_errors": 0,
+    "cases": 123,
+    "matrix_records": 0,
+    "answer_records": 123
+  },
+  "experiments": {},
+  "groups": {
+    "same_language": {},
+    "cross_lingual": {}
+  },
+  "by_question_language": {},
+  "matrix": {},
+  "answers": {
+    "n": 123,
+    "n_valid": 123,
+    "n_errors": 0,
+    "refusal_confusion": {
+      "correct_answer": 96,
+      "correct_refusal": 24,
+      "false_refusal": 3,
+      "false_answer": 0,
+      "refusal_accuracy": 0.975609756097561,
+      "false_refusal_rate": 0.030303030303030304,
+      "false_answer_rate": 0.0
+    },
+    "citation_accuracy": {
+      "mean": 0.8436842105263158,
+      "ci_low": 0.7854254385964912,
+      "ci_high": 0.8919342105263158,
+      "n": 95
+    },
+    "by_question_language": {
+      "en": {
+        "n": 41,
+        "refusal_confusion": {
+          "correct_answer": 32,
+          "correct_refusal": 8,
+          "false_refusal": 1,
+          "false_answer": 0,
+          "refusal_accuracy": 0.975609756097561,
+          "false_refusal_rate": 0.030303030303030304,
+          "false_answer_rate": 0.0
+        },
+        "citation_accuracy_mean": 0.890625
+      },
+      "fr": {
+        "n": 41,
+        "refusal_confusion": {
+          "correct_answer": 32,
+          "correct_refusal": 8,
+          "false_refusal": 1,
+          "false_answer": 0,
+          "refusal_accuracy": 0.975609756097561,
+          "false_refusal_rate": 0.030303030303030304,
+          "false_answer_rate": 0.0
+        },
+        "citation_accuracy_mean": 0.8015625
+      },
+      "zh": {
+        "n": 41,
+        "refusal_confusion": {
+          "correct_answer": 32,
+          "correct_refusal": 8,
+          "false_refusal": 1,
+          "false_answer": 0,
+          "refusal_accuracy": 0.975609756097561,
+          "false_refusal_rate": 0.030303030303030304,
+          "false_answer_rate": 0.0
+        },
+        "citation_accuracy_mean": 0.8387096774193549
+      }
+    },
+    "timings_ms": {
+      "count": 123,
+      "p50": {
+        "retrieval": 3299.1365999987465,
+        "generation": 1026.6342999966582,
+        "total": 4388.009800000873
+      },
+      "p95": {
+        "retrieval": 4480.739019998145,
+        "generation": 3413.7101299944316,
+        "total": 7118.881880000843
+      },
+      "mean": {
+        "retrieval": 3495.996616260379,
+        "generation": 1239.6863479678552,
+        "total": 4735.714308130181
+      },
+      "n_timings": {
+        "retrieval": 123,
+        "generation": 123,
+        "total": 123
+      },
+      "p50_total_ms": 4388.009800000873,
+      "p95_total_ms": 7118.881880000843
+    }
+  },
+  "latency": {
+    "retrieval": {
+      "count": 0,
+      "p50": {},
+      "p95": {},
+      "mean": {},
+      "n_timings": {},
+      "p50_total_ms": null,
+      "p95_total_ms": null
+    },
+    "matrix": {
+      "count": 0,
+      "p50": {},
+      "p95": {},
+      "mean": {},
+      "n_timings": {},
+      "p50_total_ms": null,
+      "p95_total_ms": null
+    },
+    "answers": {
+      "count": 123,
+      "p50": {
+        "retrieval": 3299.1365999987465,
+        "generation": 1026.6342999966582,
+        "total": 4388.009800000873
+      },
+      "p95": {
+        "retrieval": 4480.739019998145,
+        "generation": 3413.7101299944316,
+        "total": 7118.881880000843
+      },
+      "mean": {
+        "retrieval": 3495.996616260379,
+        "generation": 1239.6863479678552,
+        "total": 4735.714308130181
+      },
+      "n_timings": {
+        "retrieval": 123,
+        "generation": 123,
+        "total": 123
+      },
+      "p50_total_ms": 4388.009800000873,
+      "p95_total_ms": 7118.881880000843
+    },
+    "by_experiment": {}
+  },
+  "cost": {
+    "currency": "CNY",
+    "pricing": {
+      "embedding": 0.125,
+      "rerank": 0.5,
+      "llm_input": null,
+      "llm_output": null
+    },
+    "calls": {
+      "embedding": 0,
+      "translation_llm": 0,
+      "rerank": 0,
+      "answer_llm": 112
+    },
+    "tokens": {
+      "embedding": 0,
+      "rerank": 0,
+      "llm_input": 238301,
+      "llm_output": 15492,
+      "query": 3831,
+      "document": 234470
+    },
+    "costs": {
+      "embedding": 0.0,
+      "rerank": 0.0,
+      "llm_input": null,
+      "llm_output": null,
+      "total": 0.0
+    },
+    "complete": false,
+    "missing_prices": [
+      "llm_input",
+      "llm_output"
+    ]
+  },
+  "worst_cases": []
+}

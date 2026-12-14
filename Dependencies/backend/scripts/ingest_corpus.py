@@ -278,6 +278,8 @@ def summarize_outcomes(
             chunks_by_language[language] = chunks_by_language.get(language, 0) + count
         group = str(sources.get(outcome.rel_path, {}).get("Group", "")).strip()
         group = group or "(unlisted)"
+        if group.startswith("—") or group == "-":
+            group = "(distractor)" if "distractor" in group else "(no group)"
         files_by_group[group] = files_by_group.get(group, 0) + 1
     return IngestSummary(
         total_files=len(outcomes),
@@ -416,8 +418,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--contextual-headers",
-        action="store_true",
-        help="Prepend document context headers to chunk text for embedding, lexical and rerank",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Prepend document context headers to chunk text for embedding, lexical and "
+        "rerank (default: CONTEXTUAL_HEADERS setting, on)",
     )
     return parser
 
@@ -496,7 +500,8 @@ async def run(args: argparse.Namespace) -> int:
 
     items = [(rel_path, (corpus_dir / rel_path).read_bytes()) for rel_path in selected]
     service = get_ingestion_service()
-    service.contextual_headers = args.contextual_headers
+    if args.contextual_headers is not None:
+        service.contextual_headers = args.contextual_headers
     summary = await ingest_files(
         service,
         session_factory,

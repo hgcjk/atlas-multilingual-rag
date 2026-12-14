@@ -1,0 +1,78 @@
+{
+  "run_id": "20261214_234506_v2-ctx",
+  "timestamp": "2026-12-14T23:45:06",
+  "label": "v2-ctx",
+  "dataset": "..\\..\\evaluation\\datasets\\atlas_v1.jsonl",
+  "workspace_name": "atlas-corpus-ctx",
+  "workspace_id": "3e4eba6d-e01f-4d23-b1ed-ccc6434be7f6",
+  "chunk_count": 1605,
+  "case_count": 123,
+  "limit": null,
+  "modes": [
+    "retrieval",
+    "matrix"
+  ],
+  "experiments": {
+    "A_dense_only": {
+      "top_k": 10,
+      "candidate_k": 30,
+      "use_dense": true,
+      "use_lexical": false,
+      "translate_query": true,
+      "rerank": false,
+      "dense_k": 30,
+      "lexical_k": 20,
+      "languages": null,
+      "document_ids": null,
+      "rrf_k": 60
+    },
+    "D_hybrid_translate": {
+      "top_k": 10,
+      "candidate_k": 30,
+      "use_dense": true,
+      "use_lexical": true,
+      "translate_query": true,
+      "rerank": false,
+      "dense_k": 30,
+      "lexical_k": 20,
+      "languages": null,
+      "document_ids": null,
+      "rrf_k": 60
+    },
+    "E_full": {
+      "top_k": 10,
+      "candidate_k": 30,
+      "use_dense": true,
+      "use_lexical": true,
+      "translate_query": true,
+      "rerank": true,
+      "dense_k": 30,
+      "lexical_k": 20,
+      "languages": null,
+      "document_ids": null,
+      "rrf_k": 60
+    }
+  },
+  "matrix_experiments": [
+    "A_dense_only",
+    "D_hybrid_translate",
+    "E_full"
+  ],
+  "answer_experiment": "E_full",
+  "cold_cache": true,
+  "models": {
+    "llm": "deepseek-flash",
+    "embedding": "qwen3.7-text-embedding-flash",
+    "reranker": "qwen3-rerank",
+    "provider_mode": "cloud"
+  },
+  "git_commit": "fcc3fb6",
+  "pricing": {
+    "_comment": "Prices per 1M input tokens in CNY, used only for cost estimates. null = unknown. rerank: qwen3-rerank, from the Dec 2026 bill (7,916k tokens = CNY 3.96). embedding: qwen3.7-text-embedding-flash.",
+    "currency": "CNY",
+    "embedding": 0.125,
+    "rerank": 0.5,
+    "llm_input": null,
+    "llm_output": null
+  }
+}

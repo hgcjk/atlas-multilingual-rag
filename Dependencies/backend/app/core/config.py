@@ -76,6 +76,11 @@ class Settings(BaseSettings):
     # the lexical channel. Relative paths are resolved from the backend/ directory.
     tokenizer_path: str = "assets/bge-m3/tokenizer.json"
 
+    # Contextual chunk headers ("[Document: <title>]" before each chunk for embedding, lexical
+    # vectors and reranking). Default on: +0.12 MRR dense-only, +0.03 MRR full pipeline
+    # (docs/experiments.md, section 4). Changing it requires re-indexing.
+    contextual_headers: bool = True
+
     # Where uploaded originals are kept (needed for retries). Relative to backend/.
     storage_dir: str = "data/uploads"
 

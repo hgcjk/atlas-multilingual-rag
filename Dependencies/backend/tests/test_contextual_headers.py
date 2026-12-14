@@ -381,8 +381,9 @@ def test_parse_sources_table_strips_markdown_asterisks_from_document_title() -> 
 
 
 def test_parse_args_contextual_headers_flag() -> None:
-    assert parse_args([]).contextual_headers is False
+    assert parse_args([]).contextual_headers is None  # None = use the CONTEXTUAL_HEADERS setting
     assert parse_args(["--contextual-headers"]).contextual_headers is True
+    assert parse_args(["--no-contextual-headers"]).contextual_headers is False
 
 
 async def test_ingest_files_passes_cleaned_title_and_writes_context_headers() -> None:

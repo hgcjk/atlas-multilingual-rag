@@ -61,6 +61,7 @@ def get_ingestion_service() -> IngestionService:
         tokenizer=load_tokenizer(),
         file_store=LocalFileStore(settings.storage_dir),
         settings=settings,
+        contextual_headers=settings.contextual_headers,
     )
 
 

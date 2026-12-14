@@ -254,6 +254,11 @@ def _retrieval_usage(
     )
 
 
+def _sum_usage(*usages: Mapping[str, int]) -> dict[str, int]:
+    """Add usage mappings key by key."""
+    return {key: sum(int(u.get(key, 0)) for u in usages) for key in _USAGE_KEYS}
+
+
 def _answer_usage(
     question: str,
     result: AnswerResult,
@@ -579,8 +584,13 @@ async def run_answers(
                 ),
                 "timings_ms": dict(result.timings_ms),
                 "warnings": list(result.search.debug.warnings),
-                "usage": _answer_usage(
-                    case.question, result, llm_called, tokenizer
+                # The answer service retrieves first, so its embedding / translation /
+                # rerank usage is counted too (it was missing from answer-only reports).
+                "usage": _sum_usage(
+                    _retrieval_usage(
+                        options or SearchOptions(), result.search, case.question, tokenizer
+                    ),
+                    _answer_usage(case.question, result, llm_called, tokenizer),
                 ),
             }
         )

@@ -11,7 +11,9 @@ class SearchOptions(BaseModel):
     """Tunable retrieval parameters for a single search request."""
 
     top_k: int = Field(default=8, ge=1, le=50)
-    candidate_k: int = Field(default=30, ge=1, le=200)
+    # 15 rerank candidates: as good as 30 on atlas_v1 (Recall@1 0.93 vs 0.88) at half the
+    # rerank cost (docs/experiments.md, section 1).
+    candidate_k: int = Field(default=15, ge=1, le=200)
     use_dense: bool = True
     use_lexical: bool = True
     translate_query: bool = True

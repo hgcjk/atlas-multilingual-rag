@@ -7,8 +7,8 @@ A question asked in Chinese can be answered from French and English sources, wit
 to the exact file and page it came from. The project's focus is **cross-lingual retrieval** and
 **measuring it**: a 3×3 query-language × document-language evaluation is the next milestone.
 
-> **Status:** work in progress — weeks 0–3 of 7 done (ingestion, hybrid retrieval, grounded answers).
-> Evaluation results and the Vue frontend are not published yet.
+> **Status:** work in progress — weeks 0–5 of 7 done (ingestion, hybrid retrieval, grounded answers,
+> evaluation). Auth, CI and the Vue frontend come next.
 
 ## What works today
 
@@ -29,6 +29,36 @@ to the exact file and page it came from. The project's focus is **cross-lingual 
   as untrusted data; covered by a live end-to-end test.
 - **API** — FastAPI under `/api` (OpenAPI docs at `/api/docs`): workspaces, documents, search,
   chat (JSON and **SSE streaming**), on-demand citation translation with a cache table.
+
+## Results
+
+Evaluated on a 17-document AI-governance / climate-policy corpus in English, French and Chinese
+(UNESCO recommendations, Paris Agreement, EU AI Act, French AI Commission report, IPCC summary,
+French and Chinese policy texts; 1,605 chunks) with **123 questions** (41 items × en/fr/zh,
+8 items deliberately unanswerable). Details, error analysis and caveats: [`docs/experiments.md`](docs/experiments.md).
+
+| Retrieval configuration | Recall@1 | Recall@5 | MRR@10 |
+|---|---|---|---|
+| Dense only | 0.51 | 0.81 | 0.64 |
+| Dense + lexical, no query translation | 0.39 | 0.79 | 0.55 |
+| Dense + lexical + one-call query translation | 0.65 | 0.91 | 0.75 |
+| + reranker | 0.88 | 0.95 | 0.91 |
+| + contextual chunk headers | **0.91** | **0.99** | **0.94** |
+
+- **Naive hybrid search breaks cross-lingual retrieval** (cross-lingual MRR 0.69 → 0.28); translating the
+  query once into every knowledge-base language restores it (0.73), the reranker lifts it to 0.94.
+- **No hallucinated answers**: 24/24 unanswerable questions refused; 3/99 answerable ones wrongly refused.
+  Citation precision 0.84.
+- **Error analysis → fix**: questions naming a document retrieved its cover page instead of the answer;
+  contextual chunk headers fixed it in 2 of 3 languages and raised dense-only MRR by 0.12 (regressions
+  reported in the doc).
+- Full pipeline latency ≈ 3.3 s retrieval + 1 s generation; ≈ ¥0.006 per query with 30 rerank candidates
+  (reranking dominates; 15 candidates, now the default, halve it).
+
+<p align="center">
+  <img src="evaluation/results/20261214_224425_v2/chart_experiments.png" width="48%">
+  <img src="evaluation/results/20261214_234506_v2-ctx/chart_matrix_E_full.png" width="40%">
+</p>
 
 ## Architecture
 
@@ -64,7 +94,7 @@ flowchart LR
 | — reranker | Alibaba Model Studio `qwen3-rerank` |
 | — LLM | DeepSeek (`deepseek-flash`) for translation and answers |
 | Text | PyMuPDF, `lingua` language detection, BGE-M3 tokenizer via `tokenizers` (no torch) |
-| Quality | pytest (190 offline tests with mock providers), ruff, live E2E smoke test |
+| Quality | pytest (~290 offline tests with mock providers), ruff, live E2E smoke test, evaluation harness |
 
 ## Quick start (Windows)
 
@@ -103,8 +133,8 @@ uv run uvicorn app.main:app --reload --port 8000   # http://localhost:8000/api/d
 - [x] Weeks 0–1 — infrastructure, ingestion pipeline
 - [x] Week 2 — hybrid cross-lingual retrieval
 - [x] Week 3 — grounded generation, refusal, streaming
-- [ ] Weeks 4–5 — evaluation: labelled multilingual test set, 3×3 language matrix, ablations
-      (dense only / + lexical / + rerank / + translation), refusal accuracy, latency and cost
+- [x] Weeks 4–5 — evaluation: multilingual test set, 3×3 language matrix, ablations, refusal and
+      citation accuracy, latency and cost; contextual chunk headers from error analysis
 - [ ] Week 6 — auth, workspace isolation tests, CI
 - [ ] Week 7 — Vue frontend integration, demo
 
@@ -117,6 +147,8 @@ Dependencies/
   backend/
     app/  api/ ingestion/ retrieval/ generation/ providers/ vectorstore/ models/ core/
     alembic/  scripts/  tests/
-corpus/                     evaluation documents (not committed; sources in corpus/SOURCES.md)
+corpus/                     source documents (not committed; sources in corpus/SOURCES.md)
+evaluation/                 datasets, experiment configs, results (reports, charts, per-case records)
+docs/experiments.md         evaluation write-up
 开发流程预测.md              development plan (Chinese)
 ```
