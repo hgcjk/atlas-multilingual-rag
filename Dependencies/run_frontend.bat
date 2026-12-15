@@ -6,6 +6,6 @@ if not exist node_modules (
   echo Installing frontend dependencies...
   call npm install --no-audit --no-fund || (pause & exit /b 1)
 )
-echo Atlas frontend: http://localhost:5173  ^(API must be running on port 8000^)
+echo Atlas frontend: http://localhost:5173  ^(start run_api.bat first^)
 call npm run dev -- --open
 pause
