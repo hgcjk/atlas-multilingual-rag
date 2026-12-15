@@ -7,10 +7,10 @@
 Atlas is a retrieval-augmented generation (RAG) backend for mixed-language document collections.
 A question asked in Chinese can be answered from French and English sources, with every claim linked
 to the exact file and page it came from. The project's focus is **cross-lingual retrieval** and
-**measuring it**: a 3×3 query-language × document-language evaluation is the next milestone.
+**measuring it** with a 3×3 query-language × document-language evaluation (see Results).
 
-> **Status:** work in progress — weeks 0–6 of 7 done (ingestion, hybrid retrieval, grounded answers,
-> evaluation, JWT auth with tenant isolation tests, CI, Docker). A Vue 3 web UI is in progress.
+> **Status:** all 7 planned weeks done — ingestion, hybrid retrieval, grounded answers, evaluation,
+> JWT auth with tenant isolation tests, CI, Vue 3 web UI and one-command Docker deployment.
 
 ## What works today
 
@@ -163,13 +163,14 @@ bases built by the ingestion scripts (owned by the internal `dev@local` user) to
 - [x] Weeks 4–5 — evaluation: multilingual test set, 3×3 language matrix, ablations, refusal and
       citation accuracy, latency and cost; contextual chunk headers from error analysis
 - [x] Week 6 — JWT auth, cross-user isolation tests, GitHub Actions CI, Docker image
-- [ ] Week 7 — Vue frontend (layout, streaming chat, citations, documents: in progress), demo
+- [x] Week 7 — Vue 3 web UI (streaming chat, clickable citations, source viewer with translation, document management), Nginx + one-command Docker Compose deployment
+- [ ] Next — demo video, product features, public release
 
 ## Repository layout
 
 ```
 Dependencies/
-  docker-compose.yml        Postgres + Qdrant
+  docker-compose.yml        Postgres + Qdrant (+ API + web with --profile full)
   run_setup.* / run_integration.* / run_api.* / run_frontend.bat
   frontend/                 Vue 3 web UI (assistant panel + source viewer); Dockerfile + nginx.conf
   backend/
