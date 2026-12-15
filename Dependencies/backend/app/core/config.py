@@ -23,6 +23,14 @@ class Settings(BaseSettings):
     qdrant_api_key: str | None = None
     qdrant_collection: str = "atlas_chunks"
 
+    # Auth. "jwt": Bearer tokens from /api/auth/login (default). "dev": every request acts as
+    # dev@local (local demos and scripts only, never in production).
+    auth_mode: Literal["jwt", "dev"] = "jwt"
+    # Must be set in .env outside tests; the default is only for local development.
+    jwt_secret: str = "change-me-dev-only-secret-at-least-32-bytes"
+    jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = 60 * 24
+
     # Comma-separated list of allowed origins (Vue dev servers by default)
     cors_origins: str = (
         "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080"
