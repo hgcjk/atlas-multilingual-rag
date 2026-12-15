@@ -1,5 +1,7 @@
 # Atlas — Multilingual RAG Platform with Retrieval Evaluation
 
+[![CI](https://github.com/hgcjk/atlas-multilingual-rag/actions/workflows/ci.yml/badge.svg)](https://github.com/hgcjk/atlas-multilingual-rag/actions/workflows/ci.yml)
+
 > Ask questions in any language, get cited answers from documents in any language — with measured retrieval quality.
 
 Atlas is a retrieval-augmented generation (RAG) backend for mixed-language document collections.
@@ -7,8 +9,8 @@ A question asked in Chinese can be answered from French and English sources, wit
 to the exact file and page it came from. The project's focus is **cross-lingual retrieval** and
 **measuring it**: a 3×3 query-language × document-language evaluation is the next milestone.
 
-> **Status:** work in progress — weeks 0–5 of 7 done (ingestion, hybrid retrieval, grounded answers,
-> evaluation). Auth, CI and the Vue frontend come next.
+> **Status:** work in progress — weeks 0–6 of 7 done (ingestion, hybrid retrieval, grounded answers,
+> evaluation, JWT auth with tenant isolation tests, CI, Docker). The Vue frontend comes next.
 
 ## What works today
 
@@ -27,6 +29,8 @@ to the exact file and page it came from. The project's focus is **cross-lingual 
   insufficient (rerank-score pre-check, then a model `[[NO_ANSWER]]` token).
 - **Prompt-injection defence** — retrieved text is wrapped in escaped `<document>` blocks and treated
   as untrusted data; covered by a live end-to-end test.
+- **Auth & isolation** — JWT (register / login), bcrypt passwords; every query is filtered by
+  workspace and owner, with tests that a second user gets 404 on every route.
 - **API** — FastAPI under `/api` (OpenAPI docs at `/api/docs`): workspaces, documents, search,
   chat (JSON and **SSE streaming**), on-demand citation translation with a cache table.
 
@@ -107,6 +111,13 @@ copy backend\.env.example backend\.env   # then fill in API keys and set PROVIDE
 .\run_integration.bat               # tokenizer download + live end-to-end test (ingest, search, chat)
 ```
 
+Or run everything in Docker (after `run_integration.bat` has downloaded the tokenizer):
+
+```powershell
+cd Dependencies
+docker compose --profile full up -d --build    # Postgres + Qdrant + API on :8000
+```
+
 Run the API manually:
 
 ```powershell
@@ -135,7 +146,7 @@ uv run uvicorn app.main:app --reload --port 8000   # http://localhost:8000/api/d
 - [x] Week 3 — grounded generation, refusal, streaming
 - [x] Weeks 4–5 — evaluation: multilingual test set, 3×3 language matrix, ablations, refusal and
       citation accuracy, latency and cost; contextual chunk headers from error analysis
-- [ ] Week 6 — auth, workspace isolation tests, CI
+- [x] Week 6 — JWT auth, cross-user isolation tests, GitHub Actions CI, Docker image
 - [ ] Week 7 — Vue frontend integration, demo
 
 ## Repository layout
