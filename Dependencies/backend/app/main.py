@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import chat, chunks, documents, health, search, workspaces
+from app.api import auth, chat, chunks, documents, health, search, workspaces
 from app.core.config import get_settings
 from app.vectorstore.qdrant_store import ensure_collection, get_qdrant
 
@@ -47,6 +47,7 @@ def create_app() -> FastAPI:
     app.include_router(search.router, prefix="/api")
     app.include_router(chat.router, prefix="/api")
     app.include_router(chunks.router, prefix="/api")
+    app.include_router(auth.router, prefix="/api")
     return app
 
 

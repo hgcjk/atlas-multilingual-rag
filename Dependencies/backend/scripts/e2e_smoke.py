@@ -54,6 +54,16 @@ def check(cond: bool, msg: str) -> None:
         sys.exit(1)
 
 
+def register_and_login(client: httpx.Client, email: str) -> str:
+    """Register an account and return its Bearer access token."""
+    password = "smoke-password-2026"
+    reg = client.post("/auth/register", json={"email": email, "password": password})
+    check(reg.status_code == 201, f"register {email} -> {reg.status_code}")
+    login = client.post("/auth/login", json={"email": email, "password": password})
+    check(login.status_code == 200, f"login {email} -> {login.status_code}")
+    return login.json()["access_token"]
+
+
 def qdrant_count(document_id: str) -> int:
     s = get_settings()
     r = httpx.post(
@@ -71,6 +81,10 @@ def main() -> None:
     ap.add_argument("--base", default="http://127.0.0.1:8000")
     base = ap.parse_args().base.rstrip("/") + "/api"
     c = httpx.Client(base_url=base, timeout=60)
+
+    stamp = int(time.time())
+    token = register_and_login(c, f"smoke+{stamp}@example.com")
+    c.headers["Authorization"] = f"Bearer {token}"
 
     h = c.get("/health")
     check(h.status_code == 200, f"health 200 ({h.json().get('provider_mode')})")
@@ -174,6 +188,28 @@ def main() -> None:
     dup = c.post(f"/workspaces/{ws_id}/documents",
                  files={"file": ("copy.pdf", pdf, "application/pdf")})
     check(dup.status_code == 200 and dup.json()["created"] is False, "duplicate upload -> 200")
+
+    # Multi-user isolation: a second user must not see the first user's data.
+    c2 = httpx.Client(base_url=base, timeout=60)
+    token2 = register_and_login(c2, f"smoke2+{stamp}@example.com")
+    c2.headers["Authorization"] = f"Bearer {token2}"
+    c2_workspaces = c2.get("/workspaces")
+    check(
+        c2_workspaces.status_code == 200
+        and ws_id not in {w["id"] for w in c2_workspaces.json()},
+        "second user's workspace list excludes first user's workspace",
+    )
+    check(c2.get(f"/workspaces/{ws_id}/documents").status_code == 404,
+          "second user GET first user's workspace documents -> 404")
+    check(c2.get(f"/documents/{doc_id}").status_code == 404,
+          "second user GET first user's document -> 404")
+    check(c2.delete(f"/documents/{doc_id}").status_code == 404,
+          "second user DELETE first user's document -> 404")
+    check(c2.post(f"/workspaces/{ws_id}/search", json={"query": q}).status_code == 404,
+          "second user search first user's workspace -> 404")
+    check(c2.post(f"/workspaces/{ws_id}/chat", json={"question": q}).status_code == 404,
+          "second user chat first user's workspace -> 404")
+    print("PASS multi-user isolation")
 
     d = c.delete(f"/documents/{doc_id}")
     check(d.status_code == 204, "delete -> 204")

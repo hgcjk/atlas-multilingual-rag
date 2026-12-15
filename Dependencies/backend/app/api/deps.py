@@ -6,11 +6,13 @@ from collections.abc import Iterator
 from functools import lru_cache
 from typing import Annotated
 
-from fastapi import Depends
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
+from app.core.security import InvalidTokenError, decode_access_token
 from app.db.session import get_sessionmaker
 from app.generation.service import AnswerService
 from app.ingestion.pipeline import IngestionService
@@ -23,6 +25,8 @@ from app.vectorstore.qdrant_store import get_qdrant
 
 DEV_USER_EMAIL = "dev@local"
 
+_bearer_scheme = HTTPBearer(auto_error=False)
+
 
 def get_session() -> Iterator[Session]:
     """Yield a database session and close it when the request finishes."""
@@ -33,20 +37,42 @@ def get_session() -> Iterator[Session]:
         session.close()
 
 
-def get_current_user(
-    session: Annotated[Session, Depends(get_session)],
-) -> User:
-    """Return the development user, creating it on first use.
-
-    Authentication is out of scope for this milestone; week 6 replaces this
-    placeholder with JWT authentication.
-    """
+def get_or_create_dev_user(session: Session) -> User:
+    """Return the development user, creating it on first use (for local scripts)."""
     user = session.scalars(select(User).where(User.email == DEV_USER_EMAIL)).first()
     if user is None:
         user = User(email=DEV_USER_EMAIL)
         session.add(user)
         session.commit()
         session.refresh(user)
+    return user
+
+
+def _unauthorized(detail: str) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail=detail,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+def require_user(
+    session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
+) -> User:
+    """Return the current user, authenticating the Bearer token in jwt mode."""
+    if settings.auth_mode == "dev":
+        return get_or_create_dev_user(session)
+    if credentials is None:
+        raise _unauthorized("Not authenticated")
+    try:
+        user_id = decode_access_token(credentials.credentials, settings)
+    except InvalidTokenError as exc:
+        raise _unauthorized("Invalid or expired token") from exc
+    user = session.get(User, user_id)
+    if user is None:
+        raise _unauthorized("Invalid or expired token")
     return user
 
 
@@ -90,7 +116,7 @@ def get_answer_service() -> AnswerService:
 
 
 SessionDep = Annotated[Session, Depends(get_session)]
-CurrentUserDep = Annotated[User, Depends(get_current_user)]
+CurrentUserDep = Annotated[User, Depends(require_user)]
 IngestionServiceDep = Annotated[IngestionService, Depends(get_ingestion_service)]
 RetrieverDep = Annotated[Retriever, Depends(get_retriever)]
 AnswerServiceDep = Annotated[AnswerService, Depends(get_answer_service)]

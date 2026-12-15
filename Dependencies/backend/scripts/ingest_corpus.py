@@ -21,7 +21,7 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
-from app.api.deps import get_current_user, get_ingestion_service
+from app.api.deps import get_ingestion_service, get_or_create_dev_user
 from app.db.session import get_sessionmaker
 from app.ingestion.parsing import file_sha256
 from app.ingestion.pipeline import IngestionService
@@ -345,7 +345,7 @@ def get_or_create_workspace(
     Returns (owner_id, workspace_id, created).
     """
     with session_factory() as session:
-        user = get_current_user(session)
+        user = get_or_create_dev_user(session)
         owner_id = user.id
         workspace = session.scalars(
             select(Workspace).where(

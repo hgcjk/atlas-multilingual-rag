@@ -16,7 +16,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
-from app.api.deps import get_current_user
+from app.api.deps import get_or_create_dev_user
 from app.core.config import get_settings
 from app.db.session import get_sessionmaker
 from app.ingestion.tokenizer import load_tokenizer
@@ -89,7 +89,7 @@ def build_retriever() -> Retriever:
 def list_workspaces() -> None:
     """Print all workspaces owned by the development user."""
     with get_sessionmaker()() as session:
-        user = get_current_user(session)
+        user = get_or_create_dev_user(session)
         workspaces = list(
             session.scalars(
                 select(Workspace)

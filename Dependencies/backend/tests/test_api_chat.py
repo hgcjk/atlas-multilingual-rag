@@ -292,7 +292,7 @@ def env() -> Iterator[ChatApiEnv]:
             return current
 
     app.dependency_overrides[deps.get_session] = override_get_session
-    app.dependency_overrides[deps.get_current_user] = override_get_current_user
+    app.dependency_overrides[deps.require_user] = override_get_current_user
     app.dependency_overrides[deps.get_retriever] = lambda: retriever
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_llm] = lambda: MockLLMProvider()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -9,6 +10,9 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.retrieval.models import SearchOptions
+
+_EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_LANGUAGE_PATTERN = r"^[a-z]{2,8}$"
 
 
 class WorkspaceCreate(BaseModel):
@@ -100,3 +104,60 @@ class ChunkTranslationOut(BaseModel):
     source_language: str
     content: str
     cached: bool
+
+
+class UserOut(BaseModel):
+    """User profile as returned by the API."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    email: str
+    preferred_language: str
+    created_at: datetime
+
+
+class UserRegister(BaseModel):
+    """Payload for creating an account."""
+
+    email: str = Field(max_length=320)
+    password: str = Field(min_length=8, max_length=128)
+    preferred_language: str | None = Field(default=None, pattern=_LANGUAGE_PATTERN)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _normalize_email(cls, value: object) -> object:
+        if isinstance(value, str):
+            normalized = value.strip().lower()
+            if not _EMAIL_PATTERN.match(normalized):
+                raise ValueError("Invalid email address")
+            return normalized
+        return value
+
+
+class LoginRequest(BaseModel):
+    """Payload for logging in with email and password."""
+
+    email: str
+    password: str
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _normalize_email(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip().lower()
+        return value
+
+
+class TokenOut(BaseModel):
+    """JWT access token response."""
+
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int
+
+
+class UserUpdate(BaseModel):
+    """Payload for updating the current user's profile."""
+
+    preferred_language: str = Field(pattern=_LANGUAGE_PATTERN)
