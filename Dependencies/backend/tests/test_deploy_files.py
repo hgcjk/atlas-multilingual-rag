@@ -142,7 +142,8 @@ def _check_compose_text(text: str) -> None:
     assert "DATABASE_URL: postgresql+psycopg://atlas:atlas@postgres:5432/atlas" in text
     assert "QDRANT_URL: http://qdrant:6333" in text
     assert "condition: service_healthy" in text
-    assert '"8000:8000"' in text
+    assert ':8000"' in text
+    assert "web:" in text and "build: ./frontend" in text
     assert "./backend/assets:/app/assets:ro" in text
     assert "/api/health" in text
 
@@ -169,10 +170,26 @@ def test_compose_api_service():
     assert isinstance(depends_on, dict)
     for dependency in ("postgres", "qdrant"):
         assert depends_on[dependency].get("condition") == "service_healthy"
-    assert "8000:8000" in api.get("ports", [])
+    # The API listens on 8000 inside the network; its host port is configurable.
+    assert any(str(port).endswith(":8000") for port in api.get("ports", []))
     volumes = api.get("volumes", [])
     assert any(volume.endswith(":ro") for volume in volumes)
     assert any("/app/data" in volume for volume in volumes)
     healthcheck = api.get("healthcheck", {})
     assert "/api/health" in str(healthcheck.get("test", ""))
     assert "api_data" in (data.get("volumes") or {})
+
+
+def test_compose_web_service_proxies_api():
+    text = _read(COMPOSE_PATH)
+    if yaml is None:
+        assert "build: ./frontend" in text
+    else:
+        web = yaml.safe_load(text)["services"]["web"]
+        assert "full" in web.get("profiles", [])
+        assert web.get("build") == "./frontend"
+        assert web["depends_on"]["api"]["condition"] == "service_healthy"
+    nginx = _read(DEPENDENCIES_DIR / "frontend" / "nginx.conf")
+    assert "proxy_pass http://api:8000" in nginx
+    assert "proxy_buffering off" in nginx  # SSE answers must stream
+    assert "try_files $uri $uri/ /index.html" in nginx

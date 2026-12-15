@@ -200,10 +200,9 @@ class AnswerService:
                 buffer = ""
                 yield {"type": "token", "text": text}
         except Exception as exc:
+            # Full details go to the server log only: provider errors can echo request data.
             logger.exception("Answer generation failed")
-            detail = str(exc).splitlines()[0][:200] if str(exc) else ""
-            message = f"Generation failed: {type(exc).__name__}"
-            yield {"type": "error", "message": f"{message}: {detail}" if detail else message}
+            yield {"type": "error", "message": f"Generation failed: {type(exc).__name__}"}
             return
 
         generation_ms = (time.perf_counter() - generation_started) * 1000
