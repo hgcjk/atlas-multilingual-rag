@@ -37,6 +37,7 @@ const messages = {
     pickCitation: 'Select a citation in an answer to read the source passage here.',
     errorGeneric: 'Something went wrong. Check that the API is running on port 8000 and try again.',
     interfaceLang: 'Interface language',
+    workspaceEmpty: 'This knowledge base has no documents, so every question will be refused. Pick another one at the top or upload files.',
   },
   fr: {
     signIn: 'Se connecter', register: 'Créer un compte', email: 'E-mail', password: 'Mot de passe',
@@ -67,6 +68,7 @@ const messages = {
     pickCitation: 'Sélectionnez une citation dans une réponse pour lire le passage source ici.',
     errorGeneric: 'Une erreur est survenue. Vérifiez que l’API tourne sur le port 8000 puis réessayez.',
     interfaceLang: 'Langue de l’interface',
+    workspaceEmpty: 'Cette base ne contient aucun document : toutes les questions seront refusées. Choisissez-en une autre en haut ou importez des fichiers.',
   },
   zh: {
     signIn: '登录', register: '注册账号', email: '邮箱', password: '密码',
@@ -97,6 +99,7 @@ const messages = {
     pickCitation: '点击回答里的引用编号，在这里查看原文段落。',
     errorGeneric: '出错了。请确认 API 正在 8000 端口运行，然后重试。',
     interfaceLang: '界面语言',
+    workspaceEmpty: '这个知识库里还没有文档，所以所有问题都会回答“证据不足”。在上方切换到别的知识库，或者上传文件。',
   },
 }
 

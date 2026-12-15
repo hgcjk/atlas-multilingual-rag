@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { t } from '../i18n'
 import { ask, store } from '../store'
 import Composer from './Composer.vue'
@@ -7,6 +7,7 @@ import Icon from './Icon.vue'
 import MessageItem from './MessageItem.vue'
 import WorkspaceSwitcher from './WorkspaceSwitcher.vue'
 
+const noDocs = computed(() => !!store.workspaceId && store.documents.length === 0)
 const scroller = ref<HTMLElement | null>(null)
 const controller = ref<AbortController | null>(null)
 
@@ -38,6 +39,10 @@ watch(
     </header>
 
     <div ref="scroller" class="thread" aria-live="polite">
+      <div v-if="noDocs" class="nodocs" role="status">
+        <p>{{ t.workspaceEmpty }}</p>
+        <button class="btn btn-ghost" @click="store.rightPanel = 'documents'">{{ t.documents }}</button>
+      </div>
       <div v-if="store.messages.length === 0" class="empty">
         <h3>{{ t.emptyTitle }}</h3>
         <p>{{ t.emptyLead }}</p>
@@ -65,6 +70,11 @@ watch(
 .empty { margin: 14vh 8px 0; max-width: 46ch; }
 .empty h3 { font-family: var(--font-display); font-size: 28px; line-height: 1.2; font-weight: 650; margin: 0 0 10px; }
 .empty p { margin: 0; color: var(--slate); }
+.nodocs {
+  display: flex; align-items: center; gap: 12px; margin: 4px 0 8px; padding: 12px 14px;
+  border: 1px solid var(--marker-edge); border-radius: var(--r-md); background: var(--marker);
+}
+.nodocs p { margin: 0; flex: 1; font-size: 14px; }
 .reopen { position: fixed; left: 72px; top: 18px; z-index: 5; background: var(--paper); border: 1px solid var(--line); }
 @media (prefers-reduced-motion: reduce) { .thread { scroll-behavior: auto; } }
 </style>
