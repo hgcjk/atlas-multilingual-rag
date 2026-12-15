@@ -55,3 +55,23 @@ curl.exe http://localhost:8000/api/health
 
 Cloud BGE-M3 embedding endpoints usually return dense vectors only, so `EmbeddingResult.sparse`
 is `None` in cloud mode; the Qdrant collection already has a `sparse` slot for later.
+
+## Docker
+
+From `Dependencies/`, build and start the full stack (PostgreSQL + Qdrant + API):
+
+```bash
+docker compose --profile full up -d --build
+```
+
+The `api` service lives under the `full` profile, so a plain `docker compose up -d` still starts
+only PostgreSQL and Qdrant. Before starting the API, make sure you have:
+
+- `backend/.env` (copy it from `.env.example` and fill in settings such as `JWT_SECRET` and API
+  keys).
+- `backend/assets/bge-m3/tokenizer.json` (the tokenizer is not baked into the image;
+  `backend/assets/` is mounted read-only at `/app/assets`).
+
+The service runs as a non-root user, runs `alembic upgrade head` before starting uvicorn on port
+8000, and keeps uploaded data in the `api_data` volume mounted at `/app/data`. Health check:
+`http://localhost:8000/api/health`.
