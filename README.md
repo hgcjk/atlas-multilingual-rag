@@ -111,11 +111,16 @@ copy backend\.env.example backend\.env   # then fill in API keys and set PROVIDE
 .\run_integration.bat               # tokenizer download + live end-to-end test (ingest, search, chat)
 ```
 
-Or run everything in Docker (after `run_integration.bat` has downloaded the tokenizer):
+Or run the whole app in Docker, one command (after `run_integration.bat` has downloaded the tokenizer):
 
 ```powershell
 cd Dependencies
-docker compose --profile full up -d --build    # Postgres + Qdrant + API on :8000
+docker compose --profile full up -d --build    # Postgres + Qdrant + API + web UI
+# -> http://localhost:8080   (or just double-click run_docker.bat, which also picks free ports)
+```
+
+```
+browser ──► web (Nginx: built Vue app, /api proxy, SSE unbuffered) ──► api (FastAPI) ──► Postgres / Qdrant
 ```
 
 Run the API manually:
@@ -125,7 +130,7 @@ cd Dependencies\backend
 uv run uvicorn app.main:app --reload --port 8000   # http://localhost:8000/api/docs
 ```
 
-Web UI (Vue 3 + TypeScript + Vite, needs Node.js 20+):
+Web UI in development mode, with hot reload (Vue 3 + TypeScript + Vite, needs Node.js 20+):
 
 ```powershell
 cd Dependencies
@@ -166,7 +171,7 @@ bases built by the ingestion scripts (owned by the internal `dev@local` user) to
 Dependencies/
   docker-compose.yml        Postgres + Qdrant
   run_setup.* / run_integration.* / run_api.* / run_frontend.bat
-  frontend/                 Vue 3 web UI (assistant panel + source viewer)
+  frontend/                 Vue 3 web UI (assistant panel + source viewer); Dockerfile + nginx.conf
   backend/
     app/  api/ ingestion/ retrieval/ generation/ providers/ vectorstore/ models/ core/
     alembic/  scripts/  tests/

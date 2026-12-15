@@ -1,5 +1,7 @@
-# Atlas infrastructure: PostgreSQL (business tables) + Qdrant (dense + sparse vectors)
-# Usage (from this Dependencies folder):  docker compose up -d
+# Atlas: PostgreSQL (business tables) + Qdrant (dense + sparse vectors), plus API and web UI.
+# Databases only (for local development):  docker compose up -d
+# Whole app, one command:                 docker compose --profile full up -d --build
+#                                         -> http://localhost:${WEB_PORT:-8080}
 name: atlas
 
 services:
@@ -51,8 +53,9 @@ services:
         condition: service_healthy
       qdrant:
         condition: service_healthy
+    # The web container reaches it as http://api:8000; the host port is only for /api/docs.
     ports:
-      - "8000:8000"
+      - "127.0.0.1:${API_PORT:-8001}:8000"
     volumes:
       - ./backend/assets:/app/assets:ro
       - api_data:/app/data
@@ -62,6 +65,17 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+
+  web:
+    # Vue build served by Nginx; /api is proxied to the api service.
+    profiles: ["full"]
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-8080}:80"
 
 volumes:
   postgres_data:
