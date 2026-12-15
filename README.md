@@ -10,7 +10,7 @@ to the exact file and page it came from. The project's focus is **cross-lingual 
 **measuring it**: a 3×3 query-language × document-language evaluation is the next milestone.
 
 > **Status:** work in progress — weeks 0–6 of 7 done (ingestion, hybrid retrieval, grounded answers,
-> evaluation, JWT auth with tenant isolation tests, CI, Docker). The Vue frontend comes next.
+> evaluation, JWT auth with tenant isolation tests, CI, Docker). A Vue 3 web UI is in progress.
 
 ## What works today
 
@@ -125,6 +125,17 @@ cd Dependencies\backend
 uv run uvicorn app.main:app --reload --port 8000   # http://localhost:8000/api/docs
 ```
 
+Web UI (Vue 3 + TypeScript + Vite, needs Node.js 20+):
+
+```powershell
+cd Dependencies
+.\run_api.bat         # databases + API on :8000 (keep it open)
+.\run_frontend.bat    # http://localhost:5173, proxies /api to :8000
+```
+
+Register an account in the UI, then run `.\run_give_workspaces.bat` once to move the knowledge
+bases built by the ingestion scripts (owned by the internal `dev@local` user) to that account.
+
 `PROVIDER_MODE=mock` runs everything offline with deterministic fake models (used by the test suite).
 
 ## Main endpoints
@@ -147,14 +158,15 @@ uv run uvicorn app.main:app --reload --port 8000   # http://localhost:8000/api/d
 - [x] Weeks 4–5 — evaluation: multilingual test set, 3×3 language matrix, ablations, refusal and
       citation accuracy, latency and cost; contextual chunk headers from error analysis
 - [x] Week 6 — JWT auth, cross-user isolation tests, GitHub Actions CI, Docker image
-- [ ] Week 7 — Vue frontend integration, demo
+- [ ] Week 7 — Vue frontend (layout, streaming chat, citations, documents: in progress), demo
 
 ## Repository layout
 
 ```
 Dependencies/
   docker-compose.yml        Postgres + Qdrant
-  run_setup.* / run_integration.*
+  run_setup.* / run_integration.* / run_api.* / run_frontend.bat
+  frontend/                 Vue 3 web UI (assistant panel + source viewer)
   backend/
     app/  api/ ingestion/ retrieval/ generation/ providers/ vectorstore/ models/ core/
     alembic/  scripts/  tests/
