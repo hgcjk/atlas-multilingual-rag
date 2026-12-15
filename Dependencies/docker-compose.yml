@@ -48,6 +48,9 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://atlas:atlas@postgres:5432/atlas
       QDRANT_URL: http://qdrant:6333
+      # The DeepSeek key may live in a Windows environment variable rather than backend/.env;
+      # pass it through (LLM_API_KEY in .env still takes precedence).
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy

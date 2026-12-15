@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import AsyncIterator
 from typing import Any, Literal
@@ -14,6 +15,8 @@ from app.generation.prompts import NO_ANSWER_TOKEN, build_messages, refusal_mess
 from app.providers.base import LLMProvider
 from app.retrieval.models import SearchHit, SearchOptions, SearchResult
 from app.retrieval.retriever import Retriever
+
+logger = logging.getLogger(__name__)
 
 _TEMPERATURE = 0.1
 _NO_CITATIONS_WARNING = "answer has no citations"
@@ -197,7 +200,10 @@ class AnswerService:
                 buffer = ""
                 yield {"type": "token", "text": text}
         except Exception as exc:
-            yield {"type": "error", "message": f"Generation failed: {type(exc).__name__}"}
+            logger.exception("Answer generation failed")
+            detail = str(exc).splitlines()[0][:200] if str(exc) else ""
+            message = f"Generation failed: {type(exc).__name__}"
+            yield {"type": "error", "message": f"{message}: {detail}" if detail else message}
             return
 
         generation_ms = (time.perf_counter() - generation_started) * 1000

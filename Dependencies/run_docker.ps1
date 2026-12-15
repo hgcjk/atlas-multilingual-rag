@@ -20,6 +20,11 @@ function Done([string]$msg) { Write-Host $msg; Stop-Transcript | Out-Null; Read-
 
 if (-not (Test-Path "backend\assets\bge-m3\tokenizer.json")) { Done "RESULT: FAILED - run run_integration.bat once first (downloads the tokenizer)" }
 
+# The DeepSeek key is often a Windows user variable; make sure this session sees it.
+if (-not $env:DEEPSEEK_API_KEY) { $env:DEEPSEEK_API_KEY = [Environment]::GetEnvironmentVariable("DEEPSEEK_API_KEY", "User") }
+$hasKeyInEnvFile = Select-String -Path "backend\.env" -Pattern '^\s*LLM_API_KEY\s*=\s*\S' -Quiet
+if (-not $env:DEEPSEEK_API_KEY -and -not $hasKeyInEnvFile) { Write-Host "WARNING: no DeepSeek key found (DEEPSEEK_API_KEY / LLM_API_KEY); answers will fail." }
+
 # Ports already held by this stack's own containers count as free (re-running the script).
 $running = docker compose --profile full ps --services --status running 2>$null
 $env:WEB_PORT = if ($running -contains "web") { (docker compose --profile full port web 80) -replace '.*:', '' } else { Get-FreePort 8080, 8090, 8888, 3000 }
