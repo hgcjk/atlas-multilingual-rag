@@ -9,6 +9,6 @@
     "E_full":                {},
     "F_full_candidates_15":  {"candidate_k": 15}
   },
-  "matrix_experiments": ["A_dense_only", "D_hybrid_translate", "E_full"],
-  "answer_experiment": "E_full"
+  "matrix_experiments": ["A_dense_only", "D_hybrid_translate", "F_full_candidates_15"],
+  "answer_experiment": "F_full_candidates_15"
 }

@@ -32,3 +32,6 @@ eval_log.txt
 realign_log.txt
 ctx_log.txt
 docker_log.txt
+
+# --- human review sheets (long excerpts of the source documents) ---
+evaluation/results/*/human_review.csv

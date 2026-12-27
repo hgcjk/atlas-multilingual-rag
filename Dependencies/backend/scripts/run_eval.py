@@ -40,9 +40,8 @@ from app.evaluation.runner import (
     run_retrieval,
 )
 from app.ingestion.tokenizer import load_tokenizer
-from app.models.tables import Chunk
+from app.models.tables import Chunk, User, Workspace
 from app.retrieval.models import SearchOptions
-from scripts.ingest_corpus import get_or_create_workspace
 
 _VALID_MODES = ("retrieval", "matrix", "answers")
 
@@ -114,6 +113,21 @@ def write_jsonl(path: Path, records: Sequence[Mapping[str, Any]]) -> None:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
+def degraded_cases(records: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Describe records where a call failed or the pipeline silently fell back.
+
+    Retrieval degrades gracefully (e.g. no reranking when the account is out of credit), which is
+    right for users but would make an evaluation look valid when it is not.
+    """
+    found = []
+    for record in records:
+        problems = [str(record["error"])] if record.get("error") else []
+        problems += [w for w in record.get("warnings") or [] if "failed" in str(w)]
+        if problems:
+            found.append(f"{record.get('case_id')} ({record.get('experiment')}): {problems[0]}")
+    return found
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build the evaluation CLI parser."""
     parser = argparse.ArgumentParser(
@@ -151,6 +165,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--results-dir",
         default="../../evaluation/results",
         help="Directory where timestamped result folders are created",
+    )
+    parser.add_argument(
+        "--fail-on-degraded",
+        action="store_true",
+        help="Exit with 1 when a call failed or fell back (results are still written)",
     )
     parser.add_argument(
         "--warm-cache",
@@ -200,6 +219,42 @@ def _workspace_chunk_count(session_factory: sessionmaker, workspace_id: UUID) ->
     with session_factory() as session:
         count = session.scalar(
             select(func.count(Chunk.id)).where(Chunk.workspace_id == workspace_id)
+        )
+    return int(count or 0)
+
+
+def find_indexed_workspace(session_factory: sessionmaker, name: str) -> UUID:
+    """Return the knowledge base called ``name``, whoever owns it.
+
+    ``give_workspaces`` moves the ingested knowledge bases from dev@local to a real account, so the
+    owner cannot be assumed. Never creates one: evaluating an empty knowledge base only produces
+    zeros that look like results. With several of the same name, the one with most chunks is used.
+    """
+    chunk_count = func.count(Chunk.id)
+    with session_factory() as session:
+        rows = session.execute(
+            select(Workspace.id, Workspace.name, User.email, chunk_count)
+            .join(User, Workspace.owner_id == User.id)
+            .outerjoin(Chunk, Chunk.workspace_id == Workspace.id)
+            .group_by(Workspace.id, Workspace.name, User.email)
+            .order_by(chunk_count.desc())
+        ).all()
+    for workspace_id, workspace_name, _, chunks in rows:
+        if workspace_name == name and chunks:
+            return workspace_id
+    available = ", ".join(f"{n!r} ({chunks} chunks)" for _, n, _, chunks in rows) or "none"
+    raise ValueError(
+        f"no indexed knowledge base named {name!r}; found: {available}. Nothing was evaluated."
+    )
+
+
+def _workspace_header_count(session_factory: sessionmaker, workspace_id: UUID) -> int:
+    """Count chunks indexed with a contextual header (the index itself, not the setting)."""
+    with session_factory() as session:
+        count = session.scalar(
+            select(func.count(Chunk.id)).where(
+                Chunk.workspace_id == workspace_id, Chunk.context_header.is_not(None)
+            )
         )
     return int(count or 0)
 
@@ -257,18 +312,24 @@ async def run(args: argparse.Namespace) -> int:
 
     settings = get_settings()
     session_factory = get_sessionmaker()
-    _, workspace_id, created = get_or_create_workspace(
-        session_factory, args.workspace_name
-    )
-    if created:
-        print(
-            f"WARNING: workspace {args.workspace_name!r} did not exist and was created empty"
-        )
+    try:
+        workspace_id = find_indexed_workspace(session_factory, args.workspace_name)
+    except ValueError as exc:
+        print(f"ERROR: {exc}")
+        return 1
     chunk_count = _workspace_chunk_count(session_factory, workspace_id)
+    header_count = _workspace_header_count(session_factory, workspace_id)
     print(
         f"Workspace {args.workspace_name!r} ({workspace_id}): "
-        f"{chunk_count} chunk(s), {len(cases)} case(s), modes={','.join(modes)}"
+        f"{chunk_count} chunk(s), {header_count} with header, "
+        f"{len(cases)} case(s), modes={','.join(modes)}"
     )
+
+    if settings.contextual_headers != (header_count == chunk_count):
+        print(
+            f"WARNING: CONTEXTUAL_HEADERS={settings.contextual_headers}, but {header_count} of "
+            f"{chunk_count} chunks were indexed with a header"
+        )
 
     tokenizer = None
     try:
@@ -384,6 +445,14 @@ async def run(args: argparse.Namespace) -> int:
         "answer_experiment": selected_answer_experiment,
         "cold_cache": cold_cache,
         "models": models,
+        "index_settings": {
+            "contextual_headers_setting": settings.contextual_headers,
+            "chunks_with_header": header_count,
+            "embedding_dim": settings.embedding_dim,
+            "embedding_query_instruction": settings.embedding_query_instruction,
+            "min_evidence_score": settings.min_evidence_score,
+            "max_context_chunks": settings.max_context_chunks,
+        },
         "git_commit": git_commit,
         "pricing": pricing,
     }
@@ -411,6 +480,13 @@ async def run(args: argparse.Namespace) -> int:
 
     print(f"\nResults written to: {result_dir.resolve()}")
     print(report_text)
+    degraded = degraded_cases([*records_retrieval, *records_matrix, *records_answers])
+    if degraded:
+        print(f"WARNING: {len(degraded)} record(s) with a failed or skipped step, for example:")
+        for line in degraded[:5]:
+            print(f"  {line}")
+        if getattr(args, "fail_on_degraded", False):
+            return 1
     return 0
 
 

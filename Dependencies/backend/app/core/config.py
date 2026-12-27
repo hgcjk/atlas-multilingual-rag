@@ -69,6 +69,12 @@ class Settings(BaseSettings):
     # SiliconFlow / Jina / Cohere: "/rerank". Alibaba Model Studio (qwen3-rerank): "/reranks".
     reranker_path: str = "/rerank"
 
+    # Answer judge (evaluation only). Must differ from LLM_MODEL. Empty base / key: use the
+    # embedding service's (Alibaba Model Studio serves both with one key).
+    judge_api_base: str = ""
+    judge_api_key: str = ""
+    judge_model: str = "qwen3.7-plus"
+
     # HTTP behaviour shared by all cloud providers
     provider_timeout: float = 60.0
     # Retries on 429 / 5xx / network errors, exponential backoff (honours Retry-After).
@@ -85,8 +91,8 @@ class Settings(BaseSettings):
     tokenizer_path: str = "assets/bge-m3/tokenizer.json"
 
     # Contextual chunk headers ("[Document: <title>]" before each chunk for embedding, lexical
-    # vectors and reranking). Default on: +0.12 MRR dense-only, +0.03 MRR full pipeline
-    # (docs/experiments.md, section 4). Changing it requires re-indexing.
+    # vectors and reranking). Default on: +0.12 MRR dense-only; +0.03 on the full pipeline is
+    # not conclusive (docs/experiments.md, sections 4 and 7). Changing it requires re-indexing.
     contextual_headers: bool = True
 
     # Where uploaded originals are kept (needed for retries). Relative to backend/.
