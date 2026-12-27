@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import random
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from app.evaluation.dataset import Evidence
 from app.evaluation.matching import chunk_matches_evidence
@@ -95,8 +95,16 @@ def bootstrap_ci(
     n: int = 1000,
     alpha: float = 0.05,
     seed: int = 0,
+    clusters: Sequence[str] | None = None,
 ) -> tuple[float, float]:
-    """Return a percentile bootstrap confidence interval for the mean."""
+    """Return a percentile bootstrap confidence interval for the mean.
+
+    With ``clusters`` (one label per value) whole clusters are resampled instead of single
+    values. The dataset asks every item in several languages, and those cases are correlated:
+    resampling them independently would make the interval too narrow.
+    """
+    if clusters is not None and len(clusters) != len(values):
+        raise ValueError("clusters must have the same length as values")
     if not values:
         return (0.0, 0.0)
     if n <= 0:
@@ -104,11 +112,22 @@ def bootstrap_ci(
         return (center, center)
 
     rng = random.Random(seed)
-    sample_size = len(values)
     replicates: list[float] = []
-    for _ in range(n):
-        sample = [values[rng.randrange(sample_size)] for _ in range(sample_size)]
-        replicates.append(sum(sample) / sample_size)
+    if clusters is None:
+        sample_size = len(values)
+        for _ in range(n):
+            sample = [values[rng.randrange(sample_size)] for _ in range(sample_size)]
+            replicates.append(sum(sample) / sample_size)
+    else:
+        grouped: dict[str, list[float]] = {}
+        for label, value in zip(clusters, values, strict=True):
+            grouped.setdefault(label, []).append(value)
+        totals = [(sum(group), len(group)) for group in grouped.values()]
+        for _ in range(n):
+            picked = [totals[rng.randrange(len(totals))] for _ in totals]
+            replicates.append(
+                sum(total for total, _ in picked) / sum(count for _, count in picked)
+            )
     replicates.sort()
 
     def _percentile(probability: float) -> float:
@@ -125,10 +144,41 @@ def bootstrap_ci(
     return (_percentile(alpha / 2.0), _percentile(1.0 - alpha / 2.0))
 
 
+def paired_difference(
+    baseline: Mapping[str, float],
+    candidate: Mapping[str, float],
+    clusters: Mapping[str, str],
+    n: int = 10_000,
+    seed: int = 0,
+) -> dict[str, float | int | None]:
+    """Mean of ``candidate - baseline`` over shared case ids, with a cluster bootstrap CI.
+
+    ``clusters`` maps a case id to its item id. The difference is supported by the data only
+    when the interval excludes 0.
+    """
+    case_ids = sorted(set(baseline) & set(candidate))
+    if not case_ids:
+        return {"mean": None, "ci_low": None, "ci_high": None, "n": 0, "n_items": 0}
+    differences = [candidate[case_id] - baseline[case_id] for case_id in case_ids]
+    labels = [clusters.get(case_id, case_id) for case_id in case_ids]
+    low, high = bootstrap_ci(differences, n=n, seed=seed, clusters=labels)
+    return {
+        "mean": mean(differences),
+        "ci_low": low,
+        "ci_high": high,
+        "n": len(case_ids),
+        "n_items": len(set(labels)),
+    }
+
+
 def refusal_confusion(
     cases_answered: Sequence[tuple[bool, bool]],
 ) -> dict[str, int | float | None]:
-    """Summarize refusal behavior from ``(answerable, answered)`` pairs."""
+    """Summarize refusal behavior from ``(answerable, answered)`` pairs.
+
+    ``correct_answer`` only means "answerable and not refused": whether the answer itself is
+    right is not checked here.
+    """
     correct_answer = 0
     correct_refusal = 0
     false_refusal = 0

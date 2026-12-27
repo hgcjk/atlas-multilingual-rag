@@ -168,22 +168,28 @@ def _render_experiment_table(summary: Mapping[str, Any]) -> list[str]:
                     _fmt_metric_ci(metrics.get("recall@1")),
                     _fmt_metric_ci(metrics.get("recall@5")),
                     _fmt_metric_ci(metrics.get("recall@10")),
+                    _fmt_metric_ci(metrics.get("evidence_recall@5")),
                     _fmt_metric_ci(metrics.get("mrr@10")),
                     _fmt_metric_ci(metrics.get("ndcg@10")),
                 ]
             )
     if not rows:
-        rows.append(["无数据", "—", "—", "—", "—", "—", "—"])
+        rows.append(["无数据", "—", "—", "—", "—", "—", "—", "—"])
     headers = [
         "实验",
         "N",
-        "Recall@1",
-        "Recall@5",
-        "Recall@10",
+        "Hit@1",
+        "Hit@5",
+        "Hit@10",
+        "Evidence Recall@5",
         "MRR@10",
         "nDCG@10",
     ]
-    return ["## 实验对比", "", *_table(headers, rows), ""]
+    note = (
+        "Hit@k：前 k 条里至少有一条相关；Evidence Recall@5：标准证据被前 5 条覆盖的比例。"
+        "方括号为 95% 区间，按题（item）整组重采样，因为同一题的多个语言版本不独立。"
+    )
+    return ["## 实验对比", "", note, "", *_table(headers, rows), ""]
 
 
 def _render_language_groups(summary: Mapping[str, Any]) -> list[str]:
@@ -213,7 +219,7 @@ def _render_language_groups(summary: Mapping[str, Any]) -> list[str]:
             )
     if not rows:
         rows.append(["无数据", "—", "—", "—", "—", "—"])
-    headers = ["分组", "实验", "N", "Recall@5", "MRR@10", "nDCG@10"]
+    headers = ["分组", "实验", "N", "Hit@5", "MRR@10", "nDCG@10"]
     return ["## 同语言 vs 跨语言", "", *_table(headers, rows), ""]
 
 
@@ -248,7 +254,7 @@ def _render_matrix(summary: Mapping[str, Any]) -> list[str]:
                     row.append("—")
                 else:
                     row.append(
-                        f"R@5={_fmt_num(recall, 3)} / MRR={_fmt_num(mrr, 3)} "
+                        f"Hit@5={_fmt_num(recall, 3)} / MRR={_fmt_num(mrr, 3)} "
                         f"(n={cell.get('n', 0)})"
                     )
             rows.append(row)
@@ -263,7 +269,7 @@ def _render_answers(summary: Mapping[str, Any]) -> list[str]:
     confusion = answers.get("refusal_confusion") or {}
     lines = ["## 拒答评估", ""]
     count_rows = [
-        ["正确回答 (correct_answer)", confusion.get("correct_answer", 0)],
+        ["作答，未检查对错 (correct_answer)", confusion.get("correct_answer", 0)],
         ["正确拒答 (correct_refusal)", confusion.get("correct_refusal", 0)],
         ["误拒 (false_refusal)", confusion.get("false_refusal", 0)],
         ["误答 (false_answer)", confusion.get("false_answer", 0)],
@@ -284,6 +290,12 @@ def _render_answers(summary: Mapping[str, Any]) -> list[str]:
         f"- 平均引用准确率: {_fmt_num(citation.get('mean'))} "
         f"(n={citation.get('n', 0)})"
     )
+    coverage = answers.get("citation_coverage") or {}
+    if coverage:
+        lines.append(
+            f"- 带引用的回答: {coverage.get('with_citations', 0)} / "
+            f"{coverage.get('answered', 0)}（没有引用的回答不计入上面的准确率）"
+        )
     language_rows: list[list[Any]] = []
     language_data = answers.get("by_question_language") or {}
     if isinstance(language_data, Mapping):
@@ -445,7 +457,7 @@ def _render_worst_cases(summary: Mapping[str, Any]) -> list[str]:
     lines = [
         "## 最差的 10 个 case",
         "",
-        "按 E_full 下 Recall@10 为 0 以及 MRR@10 最低排序。",
+        "按 E_full 下 Hit@10 为 0 以及 MRR@10 最低排序。",
         "",
     ]
     rows: list[list[Any]] = []
@@ -478,7 +490,7 @@ def _render_worst_cases(summary: Mapping[str, Any]) -> list[str]:
         "问题",
         "期望文件",
         "实际前 3 结果（文件:页码）",
-        "Recall@10",
+        "Hit@10",
         "MRR@10",
     ]
     lines.extend(_table(headers, rows))
@@ -509,7 +521,7 @@ def _figure_png(plt: Any, fig: Any) -> bytes:
 
 
 def chart_experiments(summary: dict[str, Any]) -> bytes:
-    """Return a grouped bar chart PNG comparing Recall@5 and MRR@10."""
+    """Return a grouped bar chart PNG comparing Hit@5 and MRR@10."""
     plt = _load_pyplot()
     experiments = summary.get("experiments") or {}
     names = list(experiments) if isinstance(experiments, Mapping) else []
@@ -533,7 +545,7 @@ def chart_experiments(summary: dict[str, Any]) -> bytes:
             [pos - width / 2 for pos in positions],
             recall_values,
             width,
-            label="Recall@5",
+            label="Hit@5",
         )
         ax.bar(
             [pos + width / 2 for pos in positions],
@@ -549,7 +561,7 @@ def chart_experiments(summary: dict[str, Any]) -> bytes:
         ax.set_xticks([])
         ax.set_yticks([])
     ax.set_ylabel("Score")
-    ax.set_title("Retrieval experiments: Recall@5 / MRR@10")
+    ax.set_title("Retrieval experiments: Hit@5 / MRR@10")
     ax.grid(axis="y", alpha=0.3)
     fig.tight_layout()
     return _figure_png(plt, fig)
@@ -596,7 +608,7 @@ def chart_matrix(summary: dict[str, Any], experiment: str) -> bytes:
             else:
                 value_row.append(float(recall))
                 label_row.append(
-                    f"R@5={_fmt_num(recall, 2)}\nMRR={_fmt_num(mrr, 2)}"
+                    f"Hit@5={_fmt_num(recall, 2)}\nMRR={_fmt_num(mrr, 2)}"
                 )
         values.append(value_row)
         labels.append(label_row)
@@ -623,8 +635,8 @@ def chart_matrix(summary: dict[str, Any], experiment: str) -> bytes:
             )
     ax.set_xlabel("Document language")
     ax.set_ylabel("Question language")
-    ax.set_title(f"Matrix experiment: {experiment} (Recall@5)")
-    fig.colorbar(image, ax=ax, label="Recall@5")
+    ax.set_title(f"Matrix experiment: {experiment} (Hit@5)")
+    fig.colorbar(image, ax=ax, label="Hit@5")
     fig.tight_layout()
     return _figure_png(plt, fig)
 

@@ -1338,6 +1338,7 @@ def test_aggregate_means_groups_matrix_answers_latency_and_worst() -> None:
     assert confusion["false_answer_rate"] == pytest.approx(0.5)
     assert answers_summary["citation_accuracy"]["mean"] == pytest.approx(0.5)
     assert answers_summary["citation_accuracy"]["n"] == 2
+    assert answers_summary["citation_coverage"]["answered"] == 2
 
     latency = summary["latency"]
     assert latency["retrieval"]["p50"]["total"] == pytest.approx(100.0)
@@ -1423,7 +1424,8 @@ def test_report_markdown_sections_and_charts() -> None:
     assert "E_full" in markdown
     assert "fr/wrong.pdf:7" in markdown
     assert "未知（仅 token 数）" in markdown
-    assert "Recall@1" in markdown and "nDCG@10" in markdown
+    assert "Hit@1" in markdown and "nDCG@10" in markdown
+    assert "Evidence Recall@5" in markdown
 
     charts = [
         chart_experiments(summary),

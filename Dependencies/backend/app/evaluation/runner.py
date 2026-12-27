@@ -675,16 +675,22 @@ def _mean_or_none(values: Sequence[float]) -> float | None:
     return float(sum(values) / len(values))
 
 
-def _metric_summary(values: Sequence[float]) -> dict[str, Any]:
-    """Return mean, bootstrap 95% CI and sample size for metric values."""
+def _cluster_label(record: Mapping[str, Any], index: int) -> str:
+    """Return the item id shared by the language versions of a question."""
+    return str(record.get("item_id") or record.get("case_id") or f"#{index}")
+
+
+def _metric_summary(values: Sequence[float], clusters: Sequence[str]) -> dict[str, Any]:
+    """Return mean, bootstrap 95% CI (resampling items) and sample sizes."""
     if not values:
-        return {"mean": None, "ci_low": None, "ci_high": None, "n": 0}
-    low, high = bootstrap_ci(values)
+        return {"mean": None, "ci_low": None, "ci_high": None, "n": 0, "n_items": 0}
+    low, high = bootstrap_ci(values, clusters=clusters)
     return {
         "mean": _mean_or_none(values),
         "ci_low": float(low),
         "ci_high": float(high),
         "n": len(values),
+        "n_items": len(set(clusters)),
     }
 
 
@@ -695,12 +701,14 @@ def _summarize_records(
     valid = [record for record in records if not record.get("error")]
     metrics: dict[str, dict[str, Any]] = {}
     for metric in _METRIC_KEYS:
-        values = [
-            float(record[metric])
-            for record in valid
+        scored = [
+            (float(record[metric]), _cluster_label(record, index))
+            for index, record in enumerate(valid)
             if isinstance(record.get(metric), (int, float))
         ]
-        metrics[metric] = _metric_summary(values)
+        metrics[metric] = _metric_summary(
+            [value for value, _ in scored], [label for _, label in scored]
+        )
     return {
         "n": len(records),
         "n_valid": len(valid),
@@ -809,11 +817,18 @@ def _aggregate_answers(
             for record in valid
         ]
     )
-    accuracy_values = [
-        float(record["citation_accuracy"])
-        for record in valid
+    scored = [
+        (float(record["citation_accuracy"]), _cluster_label(record, index))
+        for index, record in enumerate(valid)
         if isinstance(record.get("citation_accuracy"), (int, float))
     ]
+    accuracy_values = [value for value, _ in scored]
+    # Answers without any citation have no citation accuracy; report how many there are
+    # instead of dropping them silently.
+    answered = [
+        record for record in valid if record.get("answerable") and record.get("answered")
+    ]
+    n_cited = sum(1 for record in answered if record.get("citations"))
     by_language: dict[str, Any] = {}
     for language in sorted(
         {str(record.get("question_language") or "und") for record in valid}
@@ -847,9 +862,12 @@ def _aggregate_answers(
         "n_errors": len(answer_records) - len(valid),
         "refusal_confusion": confusion,
         "citation_accuracy": {
-            **_metric_summary(accuracy_values),
-            "mean": _mean_or_none(accuracy_values),
-            "n": len(accuracy_values),
+            **_metric_summary(accuracy_values, [label for _, label in scored]),
+        },
+        "citation_coverage": {
+            "answered": len(answered),
+            "with_citations": n_cited,
+            "rate": n_cited / len(answered) if answered else None,
         },
         "by_question_language": by_language,
     }

@@ -22,6 +22,7 @@ from app.evaluation.metrics import (
     mean,
     mrr_at_k,
     ndcg_at_k,
+    paired_difference,
     recall_at_k,
     refusal_confusion,
 )
@@ -370,6 +371,31 @@ def test_mean_and_bootstrap_ci_reproducible_and_contains_mean() -> None:
     assert bootstrap_ci(values, n=500, seed=7) == (low, high)
     assert bootstrap_ci([0.5], n=100, seed=0) == (0.5, 0.5)
     assert bootstrap_ci([], n=100) == (0.0, 0.0)
+
+
+def test_cluster_bootstrap_is_wider_for_correlated_cases() -> None:
+    # 10 items x 3 languages, all versions of an item share the same outcome.
+    values = [float(item % 2) for item in range(10) for _ in range(3)]
+    clusters = [f"q{item}" for item in range(10) for _ in range(3)]
+    low, high = bootstrap_ci(values, n=2000, seed=1)
+    c_low, c_high = bootstrap_ci(values, n=2000, seed=1, clusters=clusters)
+    assert c_low <= mean(values) <= c_high
+    assert (c_high - c_low) > 1.4 * (high - low)
+    assert bootstrap_ci([1.0, 0.0], clusters=["a", "a"]) == (0.5, 0.5)
+    with pytest.raises(ValueError):
+        bootstrap_ci([1.0, 0.0], clusters=["a"])
+
+
+def test_paired_difference_uses_shared_cases_and_items() -> None:
+    clusters = {f"q{i}-{lang}": f"q{i}" for i in range(6) for lang in ("en", "fr")}
+    baseline = {case_id: 0.0 for case_id in clusters}
+    candidate = {case_id: 1.0 for case_id in clusters}
+    result = paired_difference(baseline, candidate, clusters, n=200)
+    assert (result["mean"], result["ci_low"], result["ci_high"]) == (1.0, 1.0, 1.0)
+    assert (result["n"], result["n_items"]) == (12, 6)
+    del candidate["q0-en"]
+    assert paired_difference(baseline, candidate, clusters, n=50)["n"] == 11
+    assert paired_difference({}, candidate, clusters)["mean"] is None
 
 
 def test_refusal_confusion_counts_and_rates() -> None:
