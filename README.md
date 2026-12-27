@@ -241,7 +241,7 @@ bases built by the ingestion scripts (owned by the internal `dev@local` user) to
 - [ ] Stop answers from adding details that the cited passages do not contain
 - [ ] Harder, human-written questions as a held-out set
 - [ ] Section-level headers and down-weighting of covers and tables of contents
-- [ ] Screenshots, demo video, licence, public release
+- [ ] Screenshots and demo video
 
 ## Repository layout
 
@@ -256,5 +256,4 @@ Dependencies/
 corpus/                     source documents (not committed; sources in corpus/SOURCES.md)
 evaluation/                 datasets, experiment configs, results (reports, charts, per-case records)
 docs/experiments.md         evaluation write-up
-开发流程预测.md              development plan (Chinese)
 ```
