@@ -9,8 +9,9 @@ A question asked in Chinese can be answered from French and English sources, wit
 to the exact file and page it came from. The project's focus is **cross-lingual retrieval** and
 **measuring it** with a 3×3 query-language × document-language evaluation (see Results).
 
-> **Status:** all 7 planned weeks done — ingestion, hybrid retrieval, grounded answers, evaluation,
+> **Status:** working end to end — ingestion, hybrid retrieval, grounded answers, evaluation,
 > JWT auth with tenant isolation tests, CI, Vue 3 web UI and one-command Docker deployment.
+> Built with substantial AI assistance, see [How it was built](#how-it-was-built).
 
 ## What works today
 
@@ -38,31 +39,110 @@ to the exact file and page it came from. The project's focus is **cross-lingual 
 
 Evaluated on a 17-document AI-governance / climate-policy corpus in English, French and Chinese
 (UNESCO recommendations, Paris Agreement, EU AI Act, French AI Commission report, IPCC summary,
-French and Chinese policy texts; 1,605 chunks) with **123 questions** (41 items × en/fr/zh,
-8 items deliberately unanswerable). Details, error analysis and caveats: [`docs/experiments.md`](docs/experiments.md).
+French and Chinese policy texts; 1,605 chunks) with **41 question items, each asked in en / fr / zh
+(123 cases)**; 33 items are answerable, 8 deliberately not. Details, intervals, error analysis and
+caveats: [`docs/experiments.md`](docs/experiments.md).
 
-| Retrieval configuration | Recall@1 | Recall@5 | MRR@10 |
-|---|---|---|---|
-| Dense only | 0.51 | 0.81 | 0.64 |
-| Dense + lexical, no query translation | 0.39 | 0.79 | 0.55 |
-| Dense + lexical + one-call query translation | 0.65 | 0.91 | 0.75 |
-| + reranker | 0.88 | 0.95 | 0.91 |
-| + contextual chunk headers | **0.91** | **0.99** | **0.94** |
+All figures below come from one run, `20261227_202913_v3-default`, with the index and settings the app uses by
+default (contextual chunk headers, 15 rerank candidates).
 
-- **Naive hybrid search breaks cross-lingual retrieval** (cross-lingual MRR 0.69 → 0.28); translating the
-  query once into every knowledge-base language restores it (0.73), the reranker lifts it to 0.94.
-- **No hallucinated answers**: 24/24 unanswerable questions refused; 3/99 answerable ones wrongly refused.
-  Citation precision 0.84.
-- **Error analysis → fix**: questions naming a document retrieved its cover page instead of the answer;
-  contextual chunk headers fixed it in 2 of 3 languages and raised dense-only MRR by 0.12 (regressions
-  reported in the doc).
-- Full pipeline latency ≈ 3.3 s retrieval + 1 s generation; ≈ ¥0.006 per query with 30 rerank candidates
-  (reranking dominates; 15 candidates, now the default, halve it).
+| Retrieval configuration (99 answerable cases) | Hit@1 | Hit@5 | Evidence Recall@5 | MRR@10 |
+|---|---|---|---|---|
+| Dense only | 0.67 | 0.90 | 0.75 | 0.77 |
+| Dense + lexical, no query translation | 0.59 | 0.89 | 0.59 | 0.71 |
+| Dense + lexical + one-call query translation | 0.78 | 0.96 | 0.85 | 0.85 |
+| **+ reranker, 15 candidates (default)** | **0.93** | **0.99** | **0.90** | **0.96** |
+
+**Hit@k**: at least one relevant chunk in the top k. **Evidence Recall@5**: share of the gold evidence
+covered by the top 5.
+
+| Answers (default settings) | Result | 95% interval |
+|---|---|---|
+| Unanswerable questions refused | 24 of 24 (8 items) | |
+| Answerable questions answered | 99 of 99 (33 items) | |
+| Answers judged correct | 96 of 99 (97%) | 93–100% |
+| Answers fully supported by their citations | 97 of 99 (98%) | 95–100% |
+
+*Judged by `qwen3.7-plus`, a different model family from the one that writes the answers. A second AI reviewer
+(Claude) re-read 24 of these answers: it agreed on correctness for 23 and on support for 21, finding three
+small unsupported details the judge had missed. The support figure is therefore optimistic. **No person has
+checked the verdicts yet.** Intervals resample items.*
+
+- **Naive hybrid search breaks cross-lingual retrieval** (cross-lingual MRR 0.80 → 0.47); translating the
+  query once into every knowledge-base language restores it (0.83), and the reranker lifts it to 0.95.
+- **The reranker adds +0.15 Hit@1** (95% interval +0.06 to +0.25), the full pipeline +0.26 over dense only.
+- **Error analysis → fix**: questions naming a document retrieved its cover page instead of the answer.
+  Contextual chunk headers fixed that case in 2 of 3 languages.
+- **Known failures**: the Chinese version of that question still misses the right page, and the system answers
+  it wrongly instead of refusing. One French answer turned 800 billion yuan (8000亿) into 8,000 billion in a
+  side remark.
+- Median latency 4.1 s per answer (retrieval 2.8 s, generation 1.2 s). Embedding + reranking cost ≈ ¥0.003 per
+  query; LLM calls (translation, answer) are not included.
 
 <p align="center">
-  <img src="evaluation/results/20261214_224425_v2/chart_experiments.png" width="48%">
-  <img src="evaluation/results/20261214_234506_v2-ctx/chart_matrix_E_full.png" width="40%">
+  <img src="evaluation/results/20261227_202913_v3-default/chart_experiments.png" width="48%">
+  <img src="evaluation/results/20261227_202913_v3-default/chart_matrix_F_full_candidates_15.png" width="40%">
 </p>
+
+## Versions
+
+### v2 — December 27, 2026 (current)
+
+An evaluation and documentation release. **The retrieval and answering pipeline is the same as in v1**: what
+improved is how it is measured, and how honestly the results are reported.
+
+| | v1 (December 15) | v2 (December 27) |
+|---|---|---|
+| Default settings (contextual headers + 15 candidates) | never evaluated together | evaluated end to end in a single run |
+| Source of the published figures | several runs with different settings | one run, one index, one configuration |
+| Answer quality | only refusals and citation targets | correctness and support graded by an independent model, sample re-read by a second one |
+| Wrongly refused questions | 3 of 99 (index without headers) | 0 of 99 (default settings) |
+| Confidence intervals | over 99 cases, too narrow | over 33 items, because the three language versions are correlated |
+| Comparing two configurations | by looking at the averages | paired differences with intervals (`scripts/compare_runs.py`) |
+| Offline tests | 332 | 348 |
+
+**Changed**
+- "Recall@k" is now called Hit@k, which is what it always measured; Evidence Recall@5 is reported next to it.
+- Claims the data did not support were removed or reworded: "no hallucinated answers", "answered correctly",
+  and the gain of contextual headers on the full pipeline, which is not statistically conclusive.
+- The cost per query now says that LLM calls are not included.
+
+**Added**
+- Answer grading (`scripts/judge_answers.py`) and a one-click final evaluation (`run_final_eval.bat`) with an API
+  key check and a trial run before the paid part.
+- Limitations, known failures and an account of how AI was used.
+
+**Fixed**
+- The evaluation created and scored an empty knowledge base when the real one belonged to another account. It
+  now finds the indexed one, or stops before any paid call.
+- Failed calls (for example an account out of credit) silently skipped reranking during an evaluation. They are
+  now reported, and such a run is rejected.
+
+**What it revealed**: answers sometimes add small details that the cited passages do not contain, one question is
+answered wrongly in Chinese instead of being refused, and Chinese number units can be mistranslated.
+
+### v1 — December 15, 2026 (commit `dee10f2`)
+
+First complete version: ingestion, hybrid cross-lingual retrieval, reranking, contextual chunk headers, cited
+answers with refusal, JWT accounts, CI, Vue 3 web UI and Docker deployment, with a first evaluation on 123 cases.
+
+## Limitations
+
+- **Small, LLM-drafted test set**: 33 answerable items, drafted by DeepSeek and reviewed by Gemini with only
+  spot checks by a human. Questions stay close to the source wording, so real questions are probably harder.
+- **No held-out set**: settings were chosen on the same questions they are reported on.
+- **Answers are graded by AI models only**, not yet by a person. Scores are close to the ceiling, which also
+  says that this test set is easy.
+- Tested on English, French and Chinese; other languages are best effort.
+- Documents are processed by in-process background tasks: a restart interrupts the ones in progress.
+- Scanned PDFs are not supported (no OCR).
+
+## How it was built
+
+This is a portfolio project built with AI assistance: Claude helped with the architecture, interface
+contracts and task breakdown, DeepSeek wrote most of the implementation, and evaluation questions were
+drafted by DeepSeek and reviewed by Gemini. I set the goal and constraints, ran the pipeline and the
+experiments, and decided what to keep.
 
 ## Architecture
 
@@ -98,7 +178,7 @@ flowchart LR
 | — reranker | Alibaba Model Studio `qwen3-rerank` |
 | — LLM | DeepSeek (`deepseek-flash`) for translation and answers |
 | Text | PyMuPDF, `lingua` language detection, BGE-M3 tokenizer via `tokenizers` (no torch) |
-| Quality | pytest (~290 offline tests with mock providers), ruff, live E2E smoke test, evaluation harness |
+| Quality | pytest (330+ offline tests with mock providers), ruff, live E2E smoke test, evaluation harness |
 
 ## Quick start (Windows)
 
@@ -155,16 +235,13 @@ bases built by the ingestion scripts (owned by the internal `dev@local` user) to
 | `POST` | `/api/workspaces/{id}/chat/stream` | the same, streamed as SSE |
 | `GET` | `/api/chunks/{id}/translation?lang=zh` | translate a cited passage (cached) |
 
-## Roadmap
+## Next steps
 
-- [x] Weeks 0–1 — infrastructure, ingestion pipeline
-- [x] Week 2 — hybrid cross-lingual retrieval
-- [x] Week 3 — grounded generation, refusal, streaming
-- [x] Weeks 4–5 — evaluation: multilingual test set, 3×3 language matrix, ablations, refusal and
-      citation accuracy, latency and cost; contextual chunk headers from error analysis
-- [x] Week 6 — JWT auth, cross-user isolation tests, GitHub Actions CI, Docker image
-- [x] Week 7 — Vue 3 web UI (streaming chat, clickable citations, source viewer with translation, document management), Nginx + one-command Docker Compose deployment
-- [ ] Next — demo video, product features, public release
+- [ ] Human check of 24 graded answers, and agreement with the LLM judge
+- [ ] Stop answers from adding details that the cited passages do not contain
+- [ ] Harder, human-written questions as a held-out set
+- [ ] Section-level headers and down-weighting of covers and tables of contents
+- [ ] Screenshots, demo video, licence, public release
 
 ## Repository layout
 

@@ -1,0 +1,56 @@
+{
+  "judge_model": "qwen3.7-plus",
+  "answer_model": "deepseek-flash",
+  "judged": 99,
+  "answerable": 99,
+  "correct_of_answered": {
+    "count": 96,
+    "n": 99,
+    "n_items": 33,
+    "rate": 0.9696969696969697,
+    "ci_low": 0.9292929292929293,
+    "ci_high": 1.0
+  },
+  "correct_of_all_answerable": 0.9696969696969697,
+  "fully_supported_of_answered": {
+    "count": 97,
+    "n": 99,
+    "n_items": 33,
+    "rate": 0.9797979797979798,
+    "ci_low": 0.9494949494949495,
+    "ci_high": 1.0
+  },
+  "counts": {
+    "correctness": {
+      "correct": 96,
+      "partial": 1,
+      "incorrect": 2
+    },
+    "support": {
+      "full": 97,
+      "partial": 2,
+      "none": 0
+    }
+  },
+  "by_question_language": {
+    "en": {
+      "n": 33,
+      "correct": 33,
+      "fully_supported": 33
+    },
+    "fr": {
+      "n": 33,
+      "correct": 31,
+      "fully_supported": 32
+    },
+    "zh": {
+      "n": 33,
+      "correct": 32,
+      "fully_supported": 32
+    }
+  },
+  "usage": {
+    "input_tokens": 153239,
+    "output_tokens": 5341
+  }
+}

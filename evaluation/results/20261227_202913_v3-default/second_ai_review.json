@@ -1,0 +1,197 @@
+{
+  "reviewer": "Claude (AI). This is a second AI review, not a human check.",
+  "date": "2026-12-27",
+  "reviewed": 24,
+  "correctness": {
+    "correct": 23,
+    "partial": 1,
+    "incorrect": 0
+  },
+  "support": {
+    "full": 21,
+    "partial": 3,
+    "none": 0
+  },
+  "agreement_with_judge": {
+    "correctness": {
+      "reviewed": 24,
+      "agree": 23,
+      "rate": 0.9583333333333334,
+      "disagreements": [
+        {
+          "case_id": "q0002-zh",
+          "human": "partial",
+          "judge": "correct"
+        }
+      ]
+    },
+    "support": {
+      "reviewed": 24,
+      "agree": 21,
+      "rate": 0.875,
+      "disagreements": [
+        {
+          "case_id": "q0037-fr",
+          "human": "partial",
+          "judge": "full"
+        },
+        {
+          "case_id": "q0002-zh",
+          "human": "partial",
+          "judge": "full"
+        },
+        {
+          "case_id": "q0019-zh",
+          "human": "partial",
+          "judge": "full"
+        }
+      ]
+    }
+  },
+  "verdicts": [
+    {
+      "case_id": "q0009-en",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0036-fr",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0028-zh",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0025-en",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0023-fr",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0010-zh",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0027-en",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0005-fr",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0014-zh",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0013-en",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0037-fr",
+      "correctness": "correct",
+      "support": "partial",
+      "note": "Right action. Adds that the approach is known as REDD+, a term that appears in neither the cited passages nor the Agreement."
+    },
+    {
+      "case_id": "q0001-zh",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0006-en",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0011-fr",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0016-zh",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0003-en",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0038-fr",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0002-zh",
+      "correctness": "partial",
+      "support": "partial",
+      "note": "Names the right declaration, but places it in \"part III, item c\" of the Recommendation. No cited passage gives a part number, and it is actually part IV, area (v), paragraph 20 c."
+    },
+    {
+      "case_id": "q0017-en",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0026-fr",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0019-zh",
+      "correctness": "correct",
+      "support": "partial",
+      "note": "Right condition. \"Article 41(4)\" is true, but the cited passage only shows paragraph 4, not the article number."
+    },
+    {
+      "case_id": "q0035-en",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0034-fr",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    },
+    {
+      "case_id": "q0030-zh",
+      "correctness": "correct",
+      "support": "full",
+      "note": ""
+    }
+  ]
+}
